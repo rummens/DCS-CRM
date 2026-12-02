@@ -109,7 +109,7 @@ Image `registry.access.redhat.com/ubi9/python-312-minimal` must be mirrored for 
 **Failure modes**
 - Typing a *new* label name into an issue creates a **project** label that shadows/blocks the group label. Pick from the dropdown. Fix: delete the project label, rerun.
 - Two companies with the same `gitlabLabel`: second is skipped, error logged, exit 1.
-- Issue edits by humans inside the block are overwritten; GitLab keeps a description history.
+- Humans editing the block: overwritten on the next run (10 min); GitLab keeps description history. A damaged block (deleted start/end marker, duplicated, moved) is repaired, text outside the block is kept. Lost cause: someone also deletes the customer labels (then the block is intentionally removed).
 - Any HTTP/API error -> logged, exit non-zero, CronJob marked failed (retry next run; `backoffLimit: 0`).
 - Issues in archived/ moved projects or without edit permission fail the PUT and are reported.
 

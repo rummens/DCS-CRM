@@ -97,9 +97,17 @@ def render_block(custs):
             f"_Managed by the CRM sync; edits inside this block are overwritten._\n>\n"
             f"> | Customer | CRM | Label |\n> |:--|:--|:--|\n{rows}\n{END}\n\n")
 
+def strip_blocks(text):
+    """Remove all managed blocks, also damaged ones (missing end marker, duplicates, stray markers)."""
+    text = BLOCK_RE.sub("", text)                    # intact blocks (all of them)
+    # start marker without end: drop it and the quoted (">") lines that follow
+    text = re.sub(re.escape(START) + r"\n(?:>.*\n?)*\n*", "", text)
+    # block whose start marker was deleted: heading + quoted lines
+    text = re.sub(r"^> ### \U0001F91D Customers\n(?:>.*\n?)*\n*", "", text, flags=re.M)
+    return text.replace(END, "").lstrip("\n")        # stray end marker
+
 def new_description(old, custs):
-    old = old or ""
-    base = BLOCK_RE.sub("", old, count=1) if START in old else old
+    base = strip_blocks(old or "")
     return (render_block(custs) + base) if custs else base
 
 # ---------- main ----------
