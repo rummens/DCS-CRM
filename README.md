@@ -80,6 +80,11 @@ Custom field `gitlabLabel` (TEXT) exists on Company; values like `customer::flig
 - Seeded: Flight Ops, Ground Systems, MRO Analytics, each with label, 1 Person (companyId), 1 Note (noteTarget).
 - Workspace creation/sign-up was a manual browser step (introspection disabled; sign-up API flow not stable).
 
+## Argo CD
+`argocd/application.yaml` (Application `twenty-crm` in `openshift-gitops`, path `chart/twenty-crm`, `values-crc.yaml`, automated sync).
+Private repo needs a credential first: see `argocd/repo-secret.example.yaml`. The Helm-installed release can be adopted (same resource names); no uninstall needed.
+Namespace `twenty-crm` must be allowed for the Argo controller (OpenShift GitOps: label `argocd.argoproj.io/managed-by=openshift-gitops`).
+
 ## Open TODOs
 - [ ] Replace placeholder secrets in `values.yaml` with SealedSecrets (`twenty-tokens`: `accessToken`, `encryptionKey`), set `secrets.create=false`.
 - [ ] Argo CD: add custom Lua health check for CNPG `Cluster` so sync wave -2 waits for ready.
