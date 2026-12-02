@@ -101,10 +101,12 @@ Env: `GITLAB_URL`, `GITLAB_GROUP`, `GITLAB_TOKEN`, `TWENTY_URL` (internal), `TWE
 (Script lives in the chart because `.Files.Get` cannot read outside it.)
 
 **Status, logs and \"Sync now\" inside Twenty** (no OpenShift UI needed): custom object **GitLab sync run** (sidebar).
-Every run writes a record: status (Requested/Running/Success/Failed), trigger (Manual/Schedule), start/finish, duration, customers, issues seen, changes, errors, full log (history: last 200).
+Every run writes a record: status (Requested/Running/Success/Failed), trigger (Manual/Schedule), start/finish, duration, customers, issues seen, changes, errors, full log, **Raw log** (every HTTP call with status/ms, retries/429s, full tracebacks, pod name; no tokens), history: last 200.
 **To sync now: open GitLab sync runs -> + New -> Save** (a new record defaults to status Requested); within ~1 minute it turns Running -> Success/Failed with the log. Several requests at once are served by one run.
-The object and fields were created via the metadata API (`POST /rest/metadata/objects` + `/fields`; not in Helm, so recreate on a fresh Twenty: object `gitlabSyncRun`; fields status SELECT, trigger SELECT, startedAt/finishedAt DATE_TIME, durationSeconds/customers/issuesSeen/changes/errors NUMBER, log TEXT).
+The object and fields were created via the metadata API (`POST /rest/metadata/objects` + `/fields`; not in Helm, so recreate on a fresh Twenty: object `gitlabSyncRun`; fields status SELECT, trigger SELECT, startedAt/finishedAt DATE_TIME, durationSeconds/customers/issuesSeen/changes/errors NUMBER, log TEXT, rawLog TEXT).
 Not a Twenty *app* (front components / logic functions): that needs the Node build/publish toolchain and, for a real button, a service with Kubernetes RBAC. A command-menu button via a Twenty app is a possible later upgrade.
+
+Crashes before the script can reach Twenty (bad env/config, Twenty down) cannot create a record: see the failed Job/pod logs in OpenShift (`oc logs job/<name> -n twenty-crm`).
 
 **Deploy**: `gitlabSync.enabled=true` (values-crc.yaml): CronJob ticks every minute (`--tick`; real sync every `intervalMinutes`=10 or on request; `concurrencyPolicy: Forbid`), sync-wave 2, restricted SCC, script from ConfigMap.
 Create the secret once (never in values): `oc create secret generic gitlab-sync -n twenty-crm --from-literal=GITLAB_TOKEN=... --from-literal=TWENTY_API_KEY=...`.

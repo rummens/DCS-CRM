@@ -9,7 +9,7 @@ Env: GITLAB_URL (default https://gitlab.com), GITLAB_GROUP, GITLAB_TOKEN, TWENTY
      GITLAB_CA_BUNDLE / TWENTY_CA_BUNDLE (optional custom CA files), SYNC_INTERVAL_MINUTES (10), RUN_HISTORY (200).
 Modes: default = one sync; --dry-run = plan only; --tick = cron mode with run records and "sync now" in Twenty.
 """
-import argparse, calendar, json, os, re, ssl, sys, time, unicodedata
+import argparse, calendar, json, traceback, os, re, ssl, sys, time, unicodedata
 import urllib.error, urllib.parse, urllib.request
 
 START, END = "<!-- crm:start -->", "<!-- crm:end -->"
@@ -24,6 +24,7 @@ def env(k, d=None, req=False):
 CFG = {}
 STATS = {"changes": 0, "errors": 0}
 LOG = []
+RAW = []   # raw detail: every HTTP call, retries, tracebacks (never tokens)
 
 def log(msg):
     LOG.append(msg)
@@ -39,11 +40,14 @@ def call(method, url, headers, body=None, tries=5, ctx=None):
     h = dict(headers, **({"Content-Type": "application/json"} if data else {}))
     for attempt in range(tries):
         req = urllib.request.Request(url, data=data, method=method, headers=h)
+        t0 = time.time()
         try:
             with urllib.request.urlopen(req, context=ctx, timeout=60) as r:
                 raw = r.read()
+                RAW.append(f"{method} {url} -> {r.status} {int((time.time() - t0) * 1000)}ms {len(raw)}B")
                 return (json.loads(raw) if raw else None), r.headers
         except urllib.error.HTTPError as e:
+            RAW.append(f"{method} {url} -> {e.code} {int((time.time() - t0) * 1000)}ms attempt {attempt + 1}/{tries}")
             if e.code == 429 or e.code >= 502:
                 wait = int(e.headers.get("Retry-After", 2 ** attempt * 2))
                 log(f"WARN {e.code} on {method} {url}, retry in {wait}s")
@@ -51,6 +55,7 @@ def call(method, url, headers, body=None, tries=5, ctx=None):
                 continue
             raise RuntimeError(f"{method} {url} -> {e.code} {e.read()[:300]!r}")
         except urllib.error.URLError as e:
+            RAW.append(f"{method} {url} -> {e.reason} attempt {attempt + 1}/{tries}")
             if attempt == tries - 1:
                 raise RuntimeError(f"{method} {url} -> {e}")
             time.sleep(2 ** attempt)
@@ -149,12 +154,16 @@ def tick():
         status = "FAILED" if stats["errors"] else "SUCCESS"
     except Exception as e:  # noqa: BLE001 - record any failure in the UI
         err(f"{type(e).__name__}: {e}")
+        RAW.append(traceback.format_exc())
         stats, status = {"customers": 0, "issues": 0, "changes": STATS["changes"], "errors": STATS["errors"]}, "FAILED"
     text = "\n".join(LOG)
     if len(text) > 15000:
         text = text[:15000] + "\n... truncated"
+    raw = f"pod: {os.environ.get('HOSTNAME', '?')} (oc logs -n <ns> <pod> / job logs while it exists)\n" + "\n".join(RAW)
+    if len(raw) > 60000:
+        raw = raw[:60000] + "\n... truncated"
     for r in recs:
-        run_update(r["id"], {"status": status, "finishedAt": now(), "durationSeconds": round(time.time() - t0, 1),
+        run_update(r["id"], {"rawLog": raw, "status": status, "finishedAt": now(), "durationSeconds": round(time.time() - t0, 1),
                              "customers": stats["customers"], "issuesSeen": stats["issues"],
                              "changes": stats["changes"], "errors": stats["errors"], "log": text})
     keep = int(env("RUN_HISTORY", "200"))
