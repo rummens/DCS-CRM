@@ -6,9 +6,10 @@ Python 3 stdlib only. Idempotent. Use --dry-run to print the plan without writin
 
 Env: GITLAB_URL (default https://gitlab.com), GITLAB_GROUP, GITLAB_TOKEN, TWENTY_URL, TWENTY_PUBLIC_URL,
      TWENTY_API_KEY, LABEL_PREFIX (default customer/), LABEL_COLOR (default #1f75cb),
-     GITLAB_CA_BUNDLE / TWENTY_CA_BUNDLE (optional custom CA files).
+     GITLAB_CA_BUNDLE / TWENTY_CA_BUNDLE (optional custom CA files), SYNC_INTERVAL_MINUTES (10), RUN_HISTORY (200).
+Modes: default = one sync; --dry-run = plan only; --tick = cron mode with run records and "sync now" in Twenty.
 """
-import argparse, json, os, re, ssl, sys, time, unicodedata
+import argparse, calendar, json, os, re, ssl, sys, time, unicodedata
 import urllib.error, urllib.parse, urllib.request
 
 START, END = "<!-- crm:start -->", "<!-- crm:end -->"
@@ -22,12 +23,15 @@ def env(k, d=None, req=False):
 
 CFG = {}
 STATS = {"changes": 0, "errors": 0}
+LOG = []
 
 def log(msg):
+    LOG.append(msg)
     print(msg, flush=True)
 
 def err(msg):
     STATS["errors"] += 1
+    LOG.append("ERROR " + msg)
     print("ERROR " + msg, file=sys.stderr, flush=True)
 
 def call(method, url, headers, body=None, tries=5, ctx=None):
@@ -110,11 +114,64 @@ def new_description(old, custs):
     base = strip_blocks(old or "")
     return (render_block(custs) + base) if custs else base
 
+# ---------- run records in Twenty (UI: status, logs, "sync now") ----------
+RUNS = "/rest/gitlabSyncRuns"
+
+def now():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+def run_list(params):
+    return tw("GET", RUNS, params=params)["data"]["gitlabSyncRuns"]
+
+def run_update(rid, body):
+    tw("PATCH", f"{RUNS}/{rid}", body)
+
+def tick():
+    """Cron entry (every minute). Runs when a record has status REQUESTED, or when the last run is older than
+    SYNC_INTERVAL_MINUTES. Every run is recorded as a GitLab sync run in Twenty."""
+    interval = int(env("SYNC_INTERVAL_MINUTES", "10"))
+    reqs = run_list({"filter": "status[eq]:REQUESTED", "order_by": "createdAt[AscNullsLast]", "limit": 20})
+    if reqs:
+        recs, trigger = reqs, "MANUAL"
+    else:
+        last = run_list({"order_by": "createdAt[DescNullsLast]", "limit": 1})
+        if last:
+            age = time.time() - calendar.timegm(time.strptime(last[0]["createdAt"][:19], "%Y-%m-%dT%H:%M:%S"))
+            if age < interval * 60 - 30:
+                return 0
+        r = tw("POST", RUNS, {"name": "Run " + now() + " (schedule)", "status": "RUNNING", "trigger": "SCHEDULE"})
+        recs, trigger = [{"id": r["data"]["createGitlabSyncRun"]["id"]}], "SCHEDULE"
+    t0 = time.time()
+    for r in recs:
+        run_update(r["id"], {"status": "RUNNING", "trigger": trigger, "startedAt": now()})
+    try:
+        stats = sync(False)
+        status = "FAILED" if stats["errors"] else "SUCCESS"
+    except Exception as e:  # noqa: BLE001 - record any failure in the UI
+        err(f"{type(e).__name__}: {e}")
+        stats, status = {"customers": 0, "issues": 0, "changes": STATS["changes"], "errors": STATS["errors"]}, "FAILED"
+    text = "\n".join(LOG)
+    if len(text) > 15000:
+        text = text[:15000] + "\n... truncated"
+    for r in recs:
+        run_update(r["id"], {"status": status, "finishedAt": now(), "durationSeconds": round(time.time() - t0, 1),
+                             "customers": stats["customers"], "issuesSeen": stats["issues"],
+                             "changes": stats["changes"], "errors": stats["errors"], "log": text})
+    keep = int(env("RUN_HISTORY", "200"))
+    page = tw("GET", RUNS, params={"order_by": "createdAt[DescNullsLast]", "limit": 60})
+    ids = [x["id"] for x in page["data"]["gitlabSyncRuns"]]
+    cursor = page.get("pageInfo", {})
+    while cursor.get("hasNextPage") and len(ids) < keep + 60:
+        page = tw("GET", RUNS, params={"order_by": "createdAt[DescNullsLast]", "limit": 60,
+                                       "starting_after": cursor["endCursor"]})
+        ids += [x["id"] for x in page["data"]["gitlabSyncRuns"]]
+        cursor = page.get("pageInfo", {})
+    for rid in ids[keep:]:
+        tw("DELETE", f"{RUNS}/{rid}")
+    return 1 if status == "FAILED" else 0
+
 # ---------- main ----------
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--dry-run", action="store_true")
-    dry = ap.parse_args().dry_run
+def configure():
     ctx = lambda k: ssl.create_default_context(cafile=env(k)) if env(k) else ssl.create_default_context()
     CFG.update(
         gl_ctx=ctx("GITLAB_CA_BUNDLE"), tw_ctx=ctx("TWENTY_CA_BUNDLE"),
@@ -124,6 +181,8 @@ def main():
         tw_api=env("TWENTY_URL", req=True).rstrip("/"), tw_pub=env("TWENTY_PUBLIC_URL", req=True).rstrip("/"),
         tw_key=env("TWENTY_API_KEY", req=True), prefix=env("LABEL_PREFIX", "customer/"),
         color=env("LABEL_COLOR", "#1f75cb"))
+
+def sync(dry):
     tag = "[dry-run] " if dry else ""
     gid = urllib.parse.quote(CFG["group"], safe="")
 
@@ -199,7 +258,17 @@ def main():
                 err(str(e))
     log(f"{tag}summary: customers={len(custs)} issues_seen={len(issues)} issues_changed={updated} "
         f"changes={STATS['changes']} errors={STATS['errors']}")
-    sys.exit(1 if STATS["errors"] else 0)
+    return {"customers": len(custs), "issues": len(issues), "changes": STATS["changes"], "errors": STATS["errors"]}
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--tick", action="store_true", help="cron mode: honour 'sync now' requests, record runs in Twenty")
+    a = ap.parse_args()
+    configure()
+    if a.tick:
+        sys.exit(tick())
+    sys.exit(1 if sync(a.dry_run)["errors"] else 0)
 
 if __name__ == "__main__":
     try:

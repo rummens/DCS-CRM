@@ -36,7 +36,8 @@ redis:
 # (GITLAB_TOKEN, TWENTY_API_KEY) is created manually, never in values.
 gitlabSync:
   enabled: false
-  schedule: "*/10 * * * *"
+  schedule: "* * * * *"          # tick every minute: honours "sync now" requests, otherwise syncs every intervalMinutes
+  intervalMinutes: 10
   image: registry.access.redhat.com/ubi9/python-312-minimal:latest   # mirror; pin a tag/digest
   imagePullPolicy: IfNotPresent
   gitlabUrl: https://gitlab.com

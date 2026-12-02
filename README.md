@@ -100,7 +100,13 @@ Test target: GitLab.com **free tier** (no epics, no custom fields) -> **issues**
 Env: `GITLAB_URL`, `GITLAB_GROUP`, `GITLAB_TOKEN`, `TWENTY_URL` (internal), `TWENTY_PUBLIC_URL`, `TWENTY_API_KEY`, `LABEL_PREFIX`, `LABEL_COLOR`, `GITLAB_CA_BUNDLE`, `TWENTY_CA_BUNDLE`.
 (Script lives in the chart because `.Files.Get` cannot read outside it.)
 
-**Deploy**: `gitlabSync.enabled=true` (values-crc.yaml): CronJob every 10 min (`concurrencyPolicy: Forbid`), sync-wave 2, restricted SCC, script from ConfigMap.
+**Status, logs and \"Sync now\" inside Twenty** (no OpenShift UI needed): custom object **GitLab sync run** (sidebar).
+Every run writes a record: status (Requested/Running/Success/Failed), trigger (Manual/Schedule), start/finish, duration, customers, issues seen, changes, errors, full log (history: last 200).
+**To sync now: open GitLab sync runs -> + New -> Save** (a new record defaults to status Requested); within ~1 minute it turns Running -> Success/Failed with the log. Several requests at once are served by one run.
+The object and fields were created via the metadata API (`POST /rest/metadata/objects` + `/fields`; not in Helm, so recreate on a fresh Twenty: object `gitlabSyncRun`; fields status SELECT, trigger SELECT, startedAt/finishedAt DATE_TIME, durationSeconds/customers/issuesSeen/changes/errors NUMBER, log TEXT).
+Not a Twenty *app* (front components / logic functions): that needs the Node build/publish toolchain and, for a real button, a service with Kubernetes RBAC. A command-menu button via a Twenty app is a possible later upgrade.
+
+**Deploy**: `gitlabSync.enabled=true` (values-crc.yaml): CronJob ticks every minute (`--tick`; real sync every `intervalMinutes`=10 or on request; `concurrencyPolicy: Forbid`), sync-wave 2, restricted SCC, script from ConfigMap.
 Create the secret once (never in values): `oc create secret generic gitlab-sync -n twenty-crm --from-literal=GITLAB_TOKEN=... --from-literal=TWENTY_API_KEY=...`.
 Image `registry.access.redhat.com/ubi9/python-312-minimal` must be mirrored for air-gap. Internal GitLab CA: ConfigMap with key `ca-bundle.crt`, set `gitlabSync.caConfigMap`.
 

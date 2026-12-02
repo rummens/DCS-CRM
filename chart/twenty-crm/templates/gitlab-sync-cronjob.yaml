@@ -31,12 +31,13 @@ spec:
             - name: sync
               image: {{ .Values.gitlabSync.image }}
               imagePullPolicy: {{ .Values.gitlabSync.imagePullPolicy }}
-              command: ["python3", "-I", "/script/gitlab_crm_sync.py"]
+              command: ["python3", "-I", "/script/gitlab_crm_sync.py", "--tick"]
               env:
                 - {name: GITLAB_URL, value: {{ .Values.gitlabSync.gitlabUrl | quote }}}
                 - {name: GITLAB_GROUP, value: {{ required "gitlabSync.group" .Values.gitlabSync.group | quote }}}
                 - {name: TWENTY_URL, value: "http://{{ .Values.twenty.fullnameOverride }}-server.{{ .Release.Namespace }}.svc:3000"}
                 - {name: TWENTY_PUBLIC_URL, value: {{ .Values.twenty.server.env.SERVER_URL | quote }}}
+                - {name: SYNC_INTERVAL_MINUTES, value: {{ .Values.gitlabSync.intervalMinutes | quote }}}
                 - {name: LABEL_PREFIX, value: {{ .Values.gitlabSync.labelPrefix | quote }}}
                 - name: GITLAB_TOKEN
                   valueFrom: {secretKeyRef: {name: {{ .Values.gitlabSync.secretName }}, key: GITLAB_TOKEN}}
