@@ -1,0 +1,85 @@
+# Production-like defaults. Everything under `twenty:` goes to the vendored upstream chart.
+
+# --- Secrets: PLACEHOLDERS in git on purpose (user decision); replace with SealedSecret
+# (same name + keys: accessToken, encryptionKey) and set secrets.create=false.
+secrets:
+  create: true
+  name: twenty-tokens
+  appSecret: "CHANGE-ME-dev-only-app-secret-0123456789abcdef"
+  encryptionKey: "CHANGE-ME-dev-only-encryption-key-0123456789"
+
+route:
+  enabled: true
+  host: twenty.example.com   # override per env
+
+postgres:
+  database: twenty
+  owner: twenty
+  cnpg:
+    enabled: true
+    name: twenty-db
+    instances: 1
+    image: ghcr.io/cloudnative-pg/postgresql:17   # point at mirror
+    storage: {size: 5Gi, storageClass: ""}
+    resources:
+      requests: {cpu: 250m, memory: 512Mi}
+      limits: {cpu: "1", memory: 1Gi}
+
+redis:
+  enabled: true
+  image: {repository: docker.io/library/redis, tag: 7.4-alpine, pullPolicy: IfNotPresent}  # mirror
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+
+twenty:
+  fullnameOverride: twenty        # => Service "twenty-server"
+  image:
+    repository: twentycrm/twenty  # mirror here
+    tag: v2.65.0
+    pullPolicy: IfNotPresent
+  # Upstream hardcodes runAsUser/fsGroup 1000 -> null lets the SCC assign them (restricted-v2).
+  securityContext:
+    runAsUser: null
+    fsGroup: null
+  secrets:
+    tokens: {create: false, name: twenty-tokens}   # provided by umbrella template
+  db:
+    enabled: false
+    external:
+      host: twenty-db-rw
+      port: 5432
+      user: twenty
+      database: twenty
+      secretName: twenty-db-app   # created by CNPG
+      passwordKey: password
+  redisInternal: {enabled: false}
+  redis:
+    external: {host: twenty-redis, port: 6379}
+  storage: {type: local}
+  server:
+    ingress: {enabled: false}      # Route instead
+    env:
+      SERVER_URL: ""               # set per env, must match route.host
+      SIGN_IN_PREFILLED: "false"
+    extraEnv:
+      - {name: TELEMETRY_ENABLED, value: "false"}
+      - {name: ANALYTICS_ENABLED, value: "false"}
+      - name: ENCRYPTION_KEY
+        valueFrom: {secretKeyRef: {name: twenty-tokens, key: encryptionKey}}
+    resources:
+      requests: {cpu: 250m, memory: 512Mi}
+      limits: {cpu: "1", memory: 1536Mi}
+    persistence: {enabled: true, size: 5Gi, storageClass: ""}
+    dockerDataPersistence: {enabled: true, size: 100Mi, storageClass: ""}
+  worker:
+    extraEnv:
+      - {name: DISABLE_DB_MIGRATIONS, value: "true"}        # server runs them
+      - {name: DISABLE_CRON_JOBS_REGISTRATION, value: "true"}
+      - {name: TELEMETRY_ENABLED, value: "false"}
+      - {name: ANALYTICS_ENABLED, value: "false"}
+      - name: ENCRYPTION_KEY
+        valueFrom: {secretKeyRef: {name: twenty-tokens, key: encryptionKey}}
+    resources:
+      requests: {cpu: 250m, memory: 512Mi}
+      limits: {cpu: "1", memory: 1536Mi}

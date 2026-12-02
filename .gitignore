@@ -1,0 +1,9 @@
+.DS_Store
+.idea/
+.vscode/
+.claude/
+chart/*/charts/*.tgz
+chart/*/Chart.lock
+*.key
+*.env
+*.original.md

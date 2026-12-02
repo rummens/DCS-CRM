@@ -1,0 +1,4 @@
+route: {host: twenty.apps-crc.testing}
+twenty:
+  server:
+    env: {SERVER_URL: "https://twenty.apps-crc.testing"}

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: twenty-crm
+description: Twenty CRM on OpenShift - umbrella around the official upstream chart
+type: application
+version: 0.1.0
+appVersion: "v2.65.0"
+dependencies:
+  - name: twenty
+    version: 0.1.0
+    repository: file://charts/twenty
