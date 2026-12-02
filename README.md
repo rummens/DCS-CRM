@@ -71,7 +71,7 @@ Worker has `DISABLE_DB_MIGRATIONS=true`. Upgrade = `scripts/vendor.sh <tag>`, up
 Server uses `Recreate` strategy (RWO PVCs) -> short downtime. Upgrade runs sequential steps (707 on first install; slow, ~1 min).
 
 ## Stage 2 hint
-Custom field `gitlabLabel` (TEXT) exists on Company; values like `customer::flight-ops`.
+Company fields: `gitlabLabel`, `syncToGitlab`, `gitlabIssues`. Labels are `customer/<slug>`.
 
 ## Smoke test result
 - Pods healthy, migrations done (85 `core` tables). Early "relation does not exist" errors in server log are `cache:flush`/upgrade probing before init, harmless.
@@ -85,16 +85,45 @@ Custom field `gitlabLabel` (TEXT) exists on Company; values like `customer::flig
 Private repo needs a credential first: see `argocd/repo-secret.example.yaml`. The Helm-installed release can be adopted (same resource names); no uninstall needed.
 Namespace `twenty-crm` must be allowed for the Argo controller (OpenShift GitOps: label `argocd.argoproj.io/managed-by=openshift-gitops`).
 
+## Stage 2: GitLab sync (Twenty -> GitLab, one-way)
+Twenty is the source of customers; GitLab the source of issues. No issue data is stored in Twenty.
+Test target: GitLab.com **free tier** (no epics, no custom fields) -> **issues**, group labels, and a managed block in the issue description.
+
+**Design**
+- Labels `customer/<slug>` (single slash; scoped `::` labels are mutually exclusive). Stable key = Twenty `gitlabLabel`; set once from the slugified name if empty, never changed.
+- Company field `syncToGitlab` (boolean, default false) opts a company in; `gitlabIssues` (Links) is set by the job to the group issue list filtered by the label.
+- Group label per customer: color fixed, description `<name> - <Twenty URL>`. Labels are never deleted.
+- **No pinned comments in GitLab** (only open feature requests). Instead the job maintains a block at the very top of each labelled issue's description between `<!-- crm:start -->` / `<!-- crm:end -->`: table with customer, link to Twenty and label chip. Text outside the block is never touched. Removing all customer labels removes the block; renaming a company updates the label description (and the name in blocks on next change).
+- GitLab custom fields (`CRM` text field) are Premium/Ultimate only and were dropped. On Ultimate the block approach still works; epics need the group epics API (not implemented).
+
+**Run**: `chart/twenty-crm/files/gitlab_crm_sync.py` (stdlib only, `--dry-run` prints the plan, non-zero exit on errors, 429 backoff, idempotent: second run = 0 changes).
+Env: `GITLAB_URL`, `GITLAB_GROUP`, `GITLAB_TOKEN`, `TWENTY_URL` (internal), `TWENTY_PUBLIC_URL`, `TWENTY_API_KEY`, `LABEL_PREFIX`, `LABEL_COLOR`, `GITLAB_CA_BUNDLE`, `TWENTY_CA_BUNDLE`.
+(Script lives in the chart because `.Files.Get` cannot read outside it.)
+
+**Deploy**: `gitlabSync.enabled=true` (values-crc.yaml): CronJob every 10 min (`concurrencyPolicy: Forbid`), sync-wave 2, restricted SCC, script from ConfigMap.
+Create the secret once (never in values): `oc create secret generic gitlab-sync -n twenty-crm --from-literal=GITLAB_TOKEN=... --from-literal=TWENTY_API_KEY=...`.
+Image `registry.access.redhat.com/ubi9/python-312-minimal` must be mirrored for air-gap. Internal GitLab CA: ConfigMap with key `ca-bundle.crt`, set `gitlabSync.caConfigMap`.
+
+**Token**: GitLab group/personal access token with scope `api` and at least Developer role on the group (labels: group Developer+, issue edit: project Reporter+). Twenty: API key.
+
+**Failure modes**
+- Typing a *new* label name into an issue creates a **project** label that shadows/blocks the group label. Pick from the dropdown. Fix: delete the project label, rerun.
+- Two companies with the same `gitlabLabel`: second is skipped, error logged, exit 1.
+- Issue edits by humans inside the block are overwritten; GitLab keeps a description history.
+- Any HTTP/API error -> logged, exit non-zero, CronJob marked failed (retry next run; `backoffLimit: 0`).
+- Issues in archived/ moved projects or without edit permission fail the PUT and are reported.
+
 ## Open TODOs
 - [ ] Replace placeholder secrets in `values.yaml` with SealedSecrets (`twenty-tokens`: `accessToken`, `encryptionKey`), set `secrets.create=false`.
 - [ ] Argo CD: add custom Lua health check for CNPG `Cluster` so sync wave -2 waits for ready.
 - [ ] Upstream Deployments cannot carry sync-wave annotations without a patch (wave 0 only).
 - [ ] Decide on the small `.patch` (applied by `scripts/vendor.sh`): configurable init image (hardcoded `postgres:16-alpine`), worker init containers/probes for Redis/server readiness.
 - [ ] Mirror images for air-gap: `twentycrm/twenty`, `redis`, `postgres:16-alpine` (init), CNPG `postgresql` image.
+- [ ] Verify in the final cluster that an `ImageTagMirrorSet` covers `docker.io/library/postgres` (hardcoded `postgres:16-alpine` init container in server+worker; present even with external DB). Already set up there per team; just confirm.
 - [ ] Outbound audit: egress-blocked test (NetworkPolicy), check `ENTERPRISE_API_URL` (twenty.com) and browser/front-end third-party calls.
 - [ ] Worker may restart on cold start (no Redis/server wait); watch in Argo.
 - [ ] CRC cleanup: 11 projects stuck Terminating (kyverno, harbor, ...), 74 Released PVs, dead pods (not approved yet).
-- [ ] Stage 2: GitLab.com integration via `gitlabLabel` (field exists on Company).
+- [ ] Stage 2 prod: self-managed GitLab Ultimate, internal CA, mirror UBI python image, replace PAT with a group/service-account token, consider epics API.
 - [ ] Revoke the smoke-test API key (no expiry) once done.
 - [ ] Argo onboarding: private repo needs a repo credential (see Argo section).
 

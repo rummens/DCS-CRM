@@ -32,6 +32,22 @@ redis:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {cpu: 500m, memory: 512Mi}
 
+# Stage 2: Twenty -> GitLab labels + managed customer block on issues. Secret `gitlab-sync`
+# (GITLAB_TOKEN, TWENTY_API_KEY) is created manually, never in values.
+gitlabSync:
+  enabled: false
+  schedule: "*/10 * * * *"
+  image: registry.access.redhat.com/ubi9/python-312-minimal:latest   # mirror; pin a tag/digest
+  imagePullPolicy: IfNotPresent
+  gitlabUrl: https://gitlab.com
+  group: ""                       # top-level group path
+  labelPrefix: "customer/"
+  secretName: gitlab-sync
+  caConfigMap: ""                 # optional ConfigMap with key ca-bundle.crt for an internal GitLab CA
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {cpu: 200m, memory: 128Mi}
+
 twenty:
   fullnameOverride: twenty        # => Service "twenty-server"
   image:
