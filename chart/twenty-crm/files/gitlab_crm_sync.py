@@ -15,7 +15,7 @@ START, END = "<!-- crm:start -->", "<!-- crm:end -->"
 BLOCK_RE = re.compile(re.escape(START) + r".*?" + re.escape(END) + r"\n*", re.S)
 
 def env(k, d=None, req=False):
-    v = os.environ.get(k, d)
+    v = (os.environ.get(k) or d or "").strip() or None  # strip stray newlines from secrets
     if req and not v:
         sys.exit(f"missing env {k}")
     return v
