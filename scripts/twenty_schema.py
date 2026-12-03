@@ -41,22 +41,39 @@ OBJECTS = {
         f("TEXT", "sourceId", "Source ID", "IconKey", isUnique=True),
         sel("status", "Status", ["NEW", "ACCEPTED", "REJECTED", "DUPLICATE"], "NEW", "IconActivity")],
         description="Google Forms sign-up. Triage by hand: set status, link a Company, set syncToGitlab on it."),
-    "namespace": dict(labels=("Namespace", "Namespaces"), icon="IconBox", fields=[
-        f("TEXT", "cluster", "Cluster", "IconServer"), f("NUMBER", "cpuRequestCores", "CPU requests (cores)"),
+    "tenant": dict(labels=("Tenant", "Tenants"), icon="IconHierarchy2", fields=[
+        f("TEXT", "cluster", "Cluster", "IconServer"), f("TEXT", "siglum", "Siglum", "IconTag"),
+        f("TEXT", "costCenter", "Cost center", "IconCoin"), f("TEXT", "requester", "Requester", "IconUser"),
+        f("TEXT", "requestTicket", "Request ticket", "IconTicket"), f("BOOLEAN", "active", "Active", "IconCheck", defaultValue=True),
+        f("NUMBER", "namespaceCount", "Namespaces"), f("NUMBER", "cpuRequestCores", "CPU requests (cores)"),
         f("NUMBER", "memoryRequestGi", "Memory requests (Gi)"), f("NUMBER", "storageGi", "Storage (Gi)"),
-        f("NUMBER", "pods", "Pods"), f("BOOLEAN", "active", "Active", "IconCheck", defaultValue=True),
-        f("DATE_TIME", "lastSeen", "Last seen", "IconClock")],
-        description="Ops portal namespace snapshot (latest only). Written by the importer."),
+        f("DATE_TIME", "usageUpdatedAt", "Usage updated", "IconClock")],
+        description="Ops portal tenant. Written by the importer; link it to a Company by hand (or via Company siglum/cost centers)."),
+    "namespace": dict(labels=("Namespace", "Namespaces"), icon="IconBox", fields=[
+        f("TEXT", "cluster", "Cluster", "IconServer"), f("TEXT", "lifecycle", "Lifecycle", "IconRecycle"),
+        f("TEXT", "siglum", "Siglum", "IconTag"), f("BOOLEAN", "isDevspace", "Devspace", "IconCode"),
+        f("BOOLEAN", "isCso", "CSO", "IconShield"), f("BOOLEAN", "active", "Active", "IconCheck", defaultValue=True),
+        f("NUMBER", "cpuRequestCores", "CPU requests (cores)"), f("NUMBER", "memoryRequestGi", "Memory requests (Gi)"),
+        f("NUMBER", "storageGi", "Storage (Gi)"), f("DATE_TIME", "usageUpdatedAt", "Usage updated", "IconClock")],
+        description="Ops portal namespace (latest snapshot). Written by the importer."),
+    "tenantAccess": dict(labels=("Tenant access", "Tenant accesses"), plural="tenantAccesses", icon="IconKey", fields=[
+        sel("accessRole", "Role", ["OWNER", "USER"], "USER", "IconUserShield"),
+        f("NUMBER", "namespaceCount", "Namespaces"), f("BOOLEAN", "active", "Active", "IconCheck", defaultValue=True)],
+        description="A Person's access to a Tenant (OWNER wins over USER). Written by the importer."),
 }
 COMPANY_FIELDS = [
-    f("TEXT", "opsPortalId", "Ops portal ID", "IconKey", isUnique=True),
+    f("TEXT", "sigla", "Sigla", "IconTag"), f("TEXT", "costCenters", "Cost centers", "IconCoin"),
     f("NUMBER", "namespaceCount", "Namespaces"), f("NUMBER", "cpuRequestCores", "CPU requests (cores)"),
     f("NUMBER", "memoryRequestGi", "Memory requests (Gi)"), f("NUMBER", "storageGi", "Storage (Gi)"),
     f("DATE_TIME", "usageUpdatedAt", "Usage updated", "IconClock")]
+PERSON_FIELDS = [f("BOOLEAN", "opsPortalUser", "Ops portal user", "IconServer", defaultValue=False)]
 # (object, field, label, icon) -> many-to-one to target, reverse one-to-many on target
 RELATIONS = [("signup", "person", "Person", "IconUser", "person", "Sign-ups", "IconUserPlus"),
              ("signup", "company", "Company", "IconBuilding", "company", "Sign-ups", "IconUserPlus"),
-             ("namespace", "company", "Company", "IconBuilding", "company", "Namespaces", "IconBox")]
+             ("tenant", "company", "Company", "IconBuilding", "company", "Tenants", "IconHierarchy2"),
+             ("namespace", "tenant", "Tenant", "IconHierarchy2", "tenant", "Namespaces", "IconBox"),
+             ("tenantAccess", "person", "Person", "IconUser", "person", "Tenant access", "IconKey"),
+             ("tenantAccess", "tenant", "Tenant", "IconHierarchy2", "tenant", "Access", "IconKey")]
 
 
 def objects():
@@ -90,7 +107,7 @@ def main():
             if DRY:
                 continue
             tw("POST", "/rest/metadata/objects", dict(
-                nameSingular=name, namePlural=name + ("es" if name.endswith("s") else "s"),
+                nameSingular=name, namePlural=o.get("plural", name + "s"),
                 labelSingular=o["labels"][0], labelPlural=o["labels"][1], icon=o["icon"], description=o["description"]))
     have = objects()
     for name, o in OBJECTS.items():
@@ -99,6 +116,8 @@ def main():
                 ensure_field(have[name], spec)
     for spec in COMPANY_FIELDS:
         ensure_field(have["company"], spec)
+    for spec in PERSON_FIELDS:
+        ensure_field(have["person"], spec)
     for obj, fname, label, icon, target, rlabel, ricon in RELATIONS:
         if obj not in have or any(x["name"] == fname for x in have[obj]["fields"]):
             continue

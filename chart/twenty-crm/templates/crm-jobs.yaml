@@ -43,5 +43,14 @@ data:
 ---
 {{- $c := .Values.opsPortalSync }}
 {{- $env := printf "- {name: OPS_PORTAL_MODE, value: %s}\n- {name: OPS_PORTAL_FIXTURE, value: /script/ops-portal-fixture.json}" ($c.mode | quote) }}
-{{ include "crm.cronjob" (dict "root" $ "name" "ops-portal-sync" "cfg" $c "script" "ops_portal_sync.py" "env" $env "mounts" "" "volumes" "") }}
+{{- $mounts := "" }}{{ $vols := "" }}
+{{- if eq $c.mode "http" }}
+{{- $env = printf "%s\n- {name: OPS_PORTAL_URL, value: %s}\n- name: OPS_PORTAL_TOKEN\n  valueFrom: {secretKeyRef: {name: %s, key: TOKEN}}\n- name: OPS_PORTAL_SESSION\n  valueFrom: {secretKeyRef: {name: %s, key: SESSION, optional: true}}" $env ((required "opsPortalSync.url" $c.url) | quote) $c.secretName $c.secretName }}
+{{- if $c.caConfigMap }}
+{{- $env = printf "%s\n- {name: OPS_PORTAL_CA_BUNDLE, value: /ops-ca/ca-bundle.crt}" $env }}
+{{- $mounts = "- {name: ops-ca, mountPath: /ops-ca}" }}
+{{- $vols = printf "- name: ops-ca\n  configMap: {name: %s}" $c.caConfigMap }}
+{{- end }}
+{{- end }}
+{{ include "crm.cronjob" (dict "root" $ "name" "ops-portal-sync" "cfg" $c "script" "ops_portal_sync.py" "env" $env "mounts" $mounts "volumes" $vols) }}
 {{- end }}

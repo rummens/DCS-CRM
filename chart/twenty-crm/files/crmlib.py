@@ -17,7 +17,7 @@ RUNS = "/rest/syncRuns"
 def env(k, d=None, req=False):
     v = (os.environ.get(k) or d or "").strip() or None  # strip stray newlines from secrets
     if req and not v:
-        sys.exit(f"missing env {k}")
+        raise RuntimeError(f"missing env {k}")   # not sys.exit: tick() must still record the failed run
     return v
 
 

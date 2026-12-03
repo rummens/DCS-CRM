@@ -1,54 +1,117 @@
 #!/usr/bin/env python3
-"""Ops portal -> Twenty: tenants (Company) + namespaces (Namespace) with latest-snapshot usage. Stdlib only.
+"""Ops Control Plane -> Twenty: Tenant, Namespace, Tenant access (Person), Company rollups. Stdlib only.
 
-  fetch_ops_portal() -> {"schema": "tenant.v1", "tenants": [...]}   (source side; the only part that needs the portal)
-  load(doc, dry)     -> upsert into Twenty                            (source-agnostic)
+  fetch_ops_portal() -> {"schema": "tenant.v2", ...}   (source side: the only part that needs the portal)
+  load(doc, dry)     -> upsert into Twenty               (source-agnostic)
 Run:  --dry-run | --fetch-only --out x.json | --from-file x.json | --tick (cron, run records in Twenty)
-Env:  OPS_PORTAL_MODE (fixture|http, default fixture), OPS_PORTAL_FIXTURE (default /fixture/tenants.json) + common crmlib env.
+Env:  OPS_PORTAL_MODE (fixture|http, default fixture), OPS_PORTAL_FIXTURE (default /script/ops-portal-fixture.json),
+      OPS_PORTAL_URL, OPS_PORTAL_TOKEN (header "Authorization: Token ..."), OPS_PORTAL_SESSION (optional sessionid
+      cookie), OPS_PORTAL_CA_BUNDLE + common crmlib env.
 
-Field ownership: this importer writes ONLY Company.opsPortalId/namespaceCount/cpuRequestCores/memoryRequestGi/storageGi/
-usageUpdatedAt (+ name/syncToGitlab=false on create), the Namespace object, and Person on first sight. Nothing is deleted.
+Portal endpoints used (OpenAPI "Ops Control Plane API" v2.0.0): /tenants/ and /namespaces/ (paged), /finops/quotas/ and
+/devex/project-rosters/ (flat arrays). Field ownership: the importer writes ONLY Tenant, Namespace, Tenant access,
+Person.opsPortalUser (+ name/e-mail on create), Tenant.company when empty (auto-link), and the Company rollups
+namespaceCount/cpuRequestCores/memoryRequestGi/storageGi/usageUpdatedAt. It never creates a Company, never deletes,
+never overwrites a human-set Tenant.company or an existing Person name.
 """
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # python -I drops the script dir
-from crmlib import changed, cli_ingest, env, log, now, tw, tw_all, tw_create, tw_people_by_email
+from crmlib import call, changed, cli_ingest, env, log, now, ssl_ctx, tw, tw_all, tw_create, tw_people_by_email
 
-SCHEMA = "tenant.v1"
+SCHEMA = "tenant.v2"
 METRICS = ("cpuRequestCores", "memoryRequestGi", "storageGi")
 
 
-def fetch_ops_portal():
+# ---------------- source side ----------------
+def portal_get(path, params=""):
+    base = env("OPS_PORTAL_URL", req=True).rstrip("/") + "/api/v2"
+    h = {"Authorization": "Token " + env("OPS_PORTAL_TOKEN", req=True)}
+    if env("OPS_PORTAL_SESSION"):                      # fallback: tenants/namespaces are cookieAuth in the spec
+        h["Cookie"] = "sessionid=" + env("OPS_PORTAL_SESSION")
+    return call("GET", f"{base}{path}{params}", h, ctx=ssl_ctx("OPS_PORTAL_CA_BUNDLE"))[0]
+
+
+def portal_paged(path):
+    out, page = [], 1
+    while True:
+        d = portal_get(path, f"?page_size=500&page={page}")
+        out += d["results"]
+        if not d.get("next"):
+            return out
+        page += 1
+
+
+def fetch_raw():
     mode = env("OPS_PORTAL_MODE", "fixture")
     if mode == "fixture":
-        with open(env("OPS_PORTAL_FIXTURE", "/fixture/tenants.json")) as f:
-            tenants = json.load(f)
-        for t in tenants:
-            t.setdefault("collectedAt", now())
-        return {"schema": SCHEMA, "tenants": tenants}
+        with open(env("OPS_PORTAL_FIXTURE", "/script/ops-portal-fixture.json")) as f:
+            return json.load(f)
     if mode == "http":
-        # TODO real Ops portal API. Needed from the portal team: base URL (+ CA), auth method (token/OIDC client
-        # credentials/mTLS), paging scheme, the field mapping to tenant.v1 (opsPortalId, name, department,
-        # focalPoints[], namespaces[{name,cluster,cpuRequestCores,memoryRequestGi,storageGi,pods}]), whether usage
-        # is request-based or live, and an authoritative collectedAt timestamp (keeps re-runs idempotent).
-        raise NotImplementedError("OPS_PORTAL_MODE=http: Ops portal API not available yet, see TODO in ops_portal_sync.py")
+        return {"tenants": portal_paged("/tenants/"), "namespaces": portal_paged("/namespaces/"),
+                "quotas": portal_get("/finops/quotas/"), "rosters": portal_get("/devex/project-rosters/")}
     raise RuntimeError(f"unknown OPS_PORTAL_MODE {mode!r}")
 
 
-def num(v):
-    return round(float(v or 0), 3)
+def normalize(raw):
+    """API shapes -> tenant.v2. Quotas/rosters are keyed by namespace name (unique in the portal)."""
+    quotas = {q["namespace"]: q for q in raw["quotas"]}
+    rosters = {r["namespace"]: r for r in raw["rosters"]}
+    spaces = {}
+    for n in raw["namespaces"]:
+        q, r = quotas.get(n["name"], {}), rosters.get(n["name"], {})
+        spaces.setdefault(n["tenant"], []).append({
+            "name": n["name"], "cluster": n["cluster"], "lifecycle": n.get("lifecycle"), "siglum": q.get("siglum"),
+            "isDevspace": bool(n.get("is_devspace")), "isCso": bool(n.get("is_cso")), "active": not n.get("is_decommissioned"),
+            "cpuRequestCores": q.get("cpu_requests", 0), "memoryRequestGi": q.get("mem_requests_gb", 0),
+            "storageGi": q.get("storage_requests_gb", 0),
+            "owners": [e.strip().lower() for e in r.get("owners", [])], "users": [e.strip().lower() for e in r.get("users", [])]})
+    tenants = [{"name": t["name"], "cluster": t.get("cluster"), "siglum": t.get("siglum"), "costCenter": t.get("cost_center"),
+                "requester": t.get("requester"), "requestTicket": t.get("request_ticket"), "active": not t.get("is_decommissioned"),
+                "namespaces": spaces.pop(t["name"], [])} for t in raw["tenants"]]
+    for orphan in spaces:
+        log(f"WARN namespaces of unknown tenant {orphan!r} skipped")
+    return {"schema": SCHEMA, "collectedAt": now(), "tenants": tenants}
 
 
-def patch(path, rid, cur, want, dry, what):
-    """PATCH only the fields that differ; returns True when something changed."""
-    diff = {k: v for k, v in want.items() if (num(cur.get(k)) != num(v) if isinstance(v, (int, float)) and not isinstance(v, bool)
-                                              else cur.get(k) != v)}
-    if not diff:
-        return False
-    log(f"{'[dry-run] ' if dry else ''}{what}: {', '.join(f'{k}={v}' for k, v in diff.items())}")
-    changed()
-    if not dry:
-        tw("PATCH", f"{path}/{rid}", diff)
-    return True
+def fetch_ops_portal():
+    return normalize(fetch_raw())
+
+
+# ---------------- Twenty side ----------------
+def same(a, b):
+    if isinstance(b, bool) or isinstance(a, bool):
+        return bool(a) == bool(b)
+    if isinstance(b, (int, float)):
+        return round(float(a or 0), 3) == round(float(b), 3)
+    return (a or "") == (b or "")
+
+
+def upsert(plural, singular, cur, want, dry, what, stamp=None):
+    """Create, or PATCH only differing fields (+ `stamp` fields only when something changed). Returns the record."""
+    tag = "[dry-run] " if dry else ""
+    if cur is None:
+        log(f"{tag}{what}: created")
+        changed()
+        return {"id": "dry-" + what, **want} if dry else tw_create(plural, singular, {**want, **(stamp or {})})
+    diff = {k: v for k, v in want.items() if not same(cur.get(k), v)}
+    if diff:
+        log(f"{tag}{what}: {', '.join(f'{k}={v}' for k, v in diff.items() if not k.endswith('Id'))}"
+            + (" (relation)" if any(k.endswith("Id") for k in diff) else ""))
+        changed()
+        if not dry:
+            tw("PATCH", f"/rest/{plural}/{cur['id']}", {**diff, **(stamp or {})})
+        cur = {**cur, **diff}
+    return cur
+
+
+def split(s):
+    return {x.strip().lower() for x in (s or "").split(",") if x.strip()}
+
+
+def guess_name(email):
+    local = email.split("@")[0]
+    parts = [p.capitalize() for p in local.replace("_", ".").replace("-", ".").split(".") if p]
+    return (parts[0] if parts else local), " ".join(parts[1:])
 
 
 def load(doc, dry):
@@ -56,68 +119,83 @@ def load(doc, dry):
         raise RuntimeError(f"expected schema {SCHEMA}, got {doc.get('schema')!r}")
     tenants = doc["tenants"]
     if not tenants:
-        raise RuntimeError("portal returned 0 tenants; refusing to deactivate all namespaces")
+        raise RuntimeError("portal returned 0 tenants; refusing to deactivate everything")
     tag = "[dry-run] " if dry else ""
+    stamp = {"usageUpdatedAt": doc["collectedAt"]}
     companies = tw_all("/rest/companies", "companies")
-    by_portal = {c["opsPortalId"]: c for c in companies if c.get("opsPortalId")}
-    by_name = {c["name"].strip().lower(): c for c in companies}
+    by_key = {}                                   # siglum / cost centre -> company ids (human-maintained on Company)
+    for c in companies:
+        for k in split(c.get("sigla")) | split(c.get("costCenters")):
+            by_key.setdefault(k, set()).add(c["id"])
+    t_idx = {t["name"]: t for t in tw_all("/rest/tenants", "tenants")}
+    n_idx = {n["name"]: n for n in tw_all("/rest/namespaces", "namespaces")}
     people = tw_people_by_email()
-    ns_idx = {(n["companyId"], n.get("cluster"), n["name"]): n for n in tw_all("/rest/namespaces", "namespaces") if n.get("companyId")}
-    seen = set()
+    a_idx = {(a.get("personId"), a.get("tenantId")): a for a in tw_all("/rest/tenantAccesses", "tenantAccesses")}
+    seen_n, seen_a, final = set(), set(), {}
 
     for t in tenants:
-        spaces = t.get("namespaces") or []
-        roll = {"namespaceCount": len(spaces), "usageUpdatedAt": t["collectedAt"],
-                **{m: sum(num(n.get(m)) for n in spaces) for m in METRICS}}
-        c = by_portal.get(t["opsPortalId"]) or by_name.get(t["name"].strip().lower())
-        if c is None:
-            log(f"{tag}company created: {t['name']} ({t['opsPortalId']}), syncToGitlab=false")
-            changed()
-            if dry:
-                c = {"id": "dry-" + t["opsPortalId"]}
-            else:
-                c = tw_create("companies", "company", {"name": t["name"], "syncToGitlab": False,
-                                                       "opsPortalId": t["opsPortalId"], **roll})
-                by_portal[t["opsPortalId"]] = c
-        elif not dry or not c["id"].startswith("dry-"):
-            want = dict(roll, opsPortalId=t["opsPortalId"])
-            cur = dict(c, usageUpdatedAt=(c.get("usageUpdatedAt") or "")[:19] + "Z" if c.get("usageUpdatedAt") else None)
-            want["usageUpdatedAt"] = want["usageUpdatedAt"][:19] + "Z"
-            patch("/rest/companies", c["id"], cur, want, dry, f"company {c['name']}")
-        cname = c.get("name") or t["name"]
-        for fp in t.get("focalPoints") or []:
-            email = fp["email"].strip().lower()
+        act = [n for n in t["namespaces"] if n["active"]]
+        want = {"name": t["name"], "cluster": t["cluster"], "siglum": t["siglum"], "costCenter": t["costCenter"],
+                "requester": t["requester"], "requestTicket": t["requestTicket"], "active": t["active"],
+                "namespaceCount": len(act), **{m: sum(n[m] for n in act) for m in METRICS}}
+        tr = upsert("tenants", "tenant", t_idx.get(t["name"]), want, dry, f"tenant {t['name']}", stamp)
+        if not tr.get("companyId"):               # auto-link only when empty, only when unambiguous
+            hits = set()
+            for k in (t["siglum"], t["costCenter"]):
+                hits |= by_key.get((k or "").strip().lower(), set())
+            if len(hits) == 1:
+                tr = upsert("tenants", "tenant", tr, {"companyId": next(iter(hits))}, dry, f"tenant {t['name']} auto-linked")
+            elif len(hits) > 1:
+                log(f"WARN tenant {t['name']}: siglum/cost centre match {len(hits)} companies, link by hand")
+        final[t["name"]] = (tr, want)
+        roles = {}                                # email -> [role, namespace count]
+        for n in t["namespaces"]:
+            seen_n.add(n["name"])
+            nw = {"name": n["name"], "cluster": n["cluster"], "lifecycle": n["lifecycle"], "siglum": n["siglum"],
+                  "isDevspace": n["isDevspace"], "isCso": n["isCso"], "active": n["active"], "tenantId": tr["id"],
+                  **{m: n[m] for m in METRICS}}
+            upsert("namespaces", "namespace", n_idx.get(n["name"]), nw, dry, f"namespace {n['name']}", stamp)
+            if n["active"]:
+                for email, role in [(e, "USER") for e in n["users"]] + [(e, "OWNER") for e in n["owners"]]:
+                    r = roles.setdefault(email, ["USER", 0])
+                    r[1] += 1
+                    if role == "OWNER":
+                        r[0] = "OWNER"
+        for email, (role, count) in sorted(roles.items()):
             p = people.get(email)
             if p is None:
-                log(f"{tag}person created: {email} -> {cname}")
+                first, last = guess_name(email)
+                log(f"{tag}person created: {email} (ops portal user)")
                 changed()
-                if not dry:
-                    p = tw_create("people", "person", {"name": {"firstName": fp.get("firstName", ""), "lastName": fp.get("lastName", "")},
-                                                       "emails": {"primaryEmail": email}, "companyId": c["id"]})
-                    people[email] = p
-            elif not p.get("companyId") and not c["id"].startswith("dry-"):
-                patch("/rest/people", p["id"], p, {"companyId": c["id"]}, dry, f"person {email} linked to {cname}")
-            elif p.get("companyId") != c["id"]:
-                log(f"person {email} belongs to another company, left alone")
-        for n in spaces:
-            key = (c["id"], n["cluster"], n["name"])
-            seen.add(key)
-            want = {"name": n["name"], "cluster": n["cluster"], "active": True, "lastSeen": t["collectedAt"][:19] + "Z",
-                    **{m: n.get(m, 0) for m in METRICS}, "pods": n.get("pods", 0)}
-            cur = ns_idx.get(key)
-            if cur is None:
-                log(f"{tag}namespace created: {cname}/{n['cluster']}/{n['name']}")
-                changed()
-                if not dry:
-                    ns_idx[key] = tw_create("namespaces", "namespace", dict(want, companyId=c["id"]))
-            else:
-                cur = dict(cur, lastSeen=(cur.get("lastSeen") or "")[:19] + "Z")
-                patch("/rest/namespaces", cur["id"], cur, want, dry, f"namespace {n['name']}")
+                p = people[email] = {"id": "dry-" + email, "opsPortalUser": True} if dry else tw_create(
+                    "people", "person", {"name": {"firstName": first, "lastName": last}, "emails": {"primaryEmail": email},
+                                         "opsPortalUser": True})
+            elif not p.get("opsPortalUser"):
+                upsert("people", "person", p, {"opsPortalUser": True}, dry, f"person {email} flagged")
+            key = (p["id"], tr["id"])
+            seen_a.add(key)
+            upsert("tenantAccesses", "tenantAccess", a_idx.get(key),
+                   {"name": f"{email} @ {t['name']}", "accessRole": role, "namespaceCount": count, "active": True,
+                    "personId": p["id"], "tenantId": tr["id"]}, dry, f"access {email} @ {t['name']} ({role})")
 
-    for key, n in ns_idx.items():
-        if key not in seen and n.get("active"):
-            patch("/rest/namespaces", n["id"], n, {"active": False}, dry, f"namespace {n['name']} gone from portal")
-    log(f"{tag}summary: tenants={len(tenants)} namespaces={len(seen)}")
+    for key, a in a_idx.items():                  # access gone from the portal: deactivate, keep the record
+        if key not in seen_a and a.get("active"):
+            upsert("tenantAccesses", "tenantAccess", a, {"active": False}, dry, f"access {a['name']} gone")
+    for name, n in n_idx.items():
+        if name not in seen_n and n.get("active"):
+            upsert("namespaces", "namespace", n, {"active": False}, dry, f"namespace {name} gone from portal")
+
+    # Company rollups = sum over the tenants linked to it (human or auto link), active tenants only
+    roll = {}
+    for tr, want in final.values():
+        if tr.get("companyId") and want["active"]:
+            r = roll.setdefault(tr["companyId"], {"namespaceCount": 0, **{m: 0 for m in METRICS}})
+            for k in r:
+                r[k] += want[k]
+    for c in companies:
+        if c["id"] in roll:
+            upsert("companies", "company", c, roll[c["id"]], dry, f"company {c['name']} rollup", stamp)
+    log(f"{tag}summary: tenants={len(tenants)} namespaces={len(seen_n)} access={len(seen_a)} companies_with_tenants={len(roll)}")
     return len(tenants)
 
 

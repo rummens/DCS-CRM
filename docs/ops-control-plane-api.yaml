@@ -1,0 +1,1898 @@
+openapi: 3.0.3
+info:
+  title: Ops Control Plane API
+  version: 2.0.0
+  description: Internal Developer Portal (IDP) API for querying GitOps configurations.
+paths:
+  /api/v2/analytics/:
+    get:
+      operationId: v2_analytics_retrieve
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v2/capsules/:
+    get:
+      operationId: v2_capsules_list
+      description: |-
+        Capsule tenants. A capsule is a delegated slice of a tenant whose users create their own namespaces against one shared resource quota.
+
+        Those namespaces are deliberately not tracked: the estate records the capsule and its quota, and what runs inside is the capsule owner's business.
+
+        `is_decommissioned=true|false` narrows by status and omitting it returns both, matching the tenant and namespace lists; `cluster` narrows to one cluster; `search` matches capsule, tenant or siglum.
+      parameters:
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Capsule'
+          description: ''
+  /api/v2/capsules/{name}/:
+    get:
+      operationId: v2_capsules_retrieve
+      description: 'One capsule in full: its shared quota, Harbor project, owners
+        and users, any manifests under its templates/ directory, and the rest of its
+        provisioner block verbatim under `config`.'
+      parameters:
+      - in: path
+        name: name
+        schema:
+          type: string
+        required: true
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CapsuleDetail'
+          description: ''
+  /api/v2/capsules/export/:
+    get:
+      operationId: v2_capsules_export_retrieve
+      description: Capsules as CSV. Resource columns are the shared quota reserved
+        in Git.
+      parameters:
+      - in: query
+        name: cluster
+        schema:
+          type: string
+      - in: query
+        name: search
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+        description: '''all'' includes decommissioned'
+      - in: query
+        name: tenant
+        schema:
+          type: string
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v2/clusters/:
+    get:
+      operationId: v2_clusters_list
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Cluster'
+          description: ''
+  /api/v2/clusters/{name}/:
+    get:
+      operationId: v2_clusters_retrieve
+      parameters:
+      - in: path
+        name: name
+        schema:
+          type: string
+        description: A unique value identifying this cluster.
+        required: true
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cluster'
+          description: ''
+  /api/v2/devex/devspaces/:
+    get:
+      operationId: v2_devex_devspaces_list
+      description: |-
+        Token only. Deliberately overrides the project-wide default.
+
+        Listed on every product view rather than inferred from the URL prefix:
+        DRF resolves authentication per view, so a view added to this package
+        without the mixin would silently fall back to the session default. Being
+        explicit means the omission is visible in the file rather than in a
+        behaviour nobody notices.
+      tags:
+      - v2
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DevSpaceFlat'
+          description: ''
+  /api/v2/devex/project-rosters/:
+    get:
+      operationId: v2_devex_project_rosters_list
+      description: |-
+        Token only. Deliberately overrides the project-wide default.
+
+        Listed on every product view rather than inferred from the URL prefix:
+        DRF resolves authentication per view, so a view added to this package
+        without the mixin would silently fall back to the session default. Being
+        explicit means the omission is visible in the file rather than in a
+        behaviour nobody notices.
+      tags:
+      - v2
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProjectRoster'
+          description: ''
+  /api/v2/finops/quotas/:
+    get:
+      operationId: v2_finops_quotas_list
+      description: |-
+        Token only. Deliberately overrides the project-wide default.
+
+        Listed on every product view rather than inferred from the URL prefix:
+        DRF resolves authentication per view, so a view added to this package
+        without the mixin would silently fall back to the session default. Being
+        explicit means the omission is visible in the file rather than in a
+        behaviour nobody notices.
+      tags:
+      - v2
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FinOpsQuotaFlat'
+          description: ''
+  /api/v2/finops/unattributed-spend/:
+    get:
+      operationId: v2_finops_unattributed_spend_list
+      description: |-
+        Token only. Deliberately overrides the project-wide default.
+
+        Listed on every product view rather than inferred from the URL prefix:
+        DRF resolves authentication per view, so a view added to this package
+        without the mixin would silently fall back to the session default. Being
+        explicit means the omission is visible in the file rather than in a
+        behaviour nobody notices.
+      tags:
+      - v2
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FinOpsUnattributed'
+          description: ''
+  /api/v2/namespaces/:
+    get:
+      operationId: v2_namespaces_list
+      parameters:
+      - in: query
+        name: chart
+        schema:
+          type: string
+      - in: query
+        name: cluster
+        schema:
+          type: string
+      - in: query
+        name: has_cve_exception
+        schema:
+          type: boolean
+      - in: query
+        name: has_dns
+        schema:
+          type: boolean
+      - in: query
+        name: has_flows
+        schema:
+          type: boolean
+      - in: query
+        name: has_mirror
+        schema:
+          type: boolean
+      - in: query
+        name: has_proxy
+        schema:
+          type: boolean
+      - in: query
+        name: has_route_exception
+        schema:
+          type: boolean
+      - in: query
+        name: has_templates
+        schema:
+          type: boolean
+      - in: query
+        name: is_cso
+        schema:
+          type: boolean
+      - in: query
+        name: is_decommissioned
+        schema:
+          type: boolean
+      - in: query
+        name: is_devspace
+        schema:
+          type: boolean
+      - in: query
+        name: lifecycle
+        schema:
+          type: string
+      - in: query
+        name: operator
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: tenant
+        schema:
+          type: string
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedNamespaceListList'
+          description: ''
+  /api/v2/namespaces/{name}/:
+    get:
+      operationId: v2_namespaces_retrieve
+      parameters:
+      - in: path
+        name: name
+        schema:
+          type: string
+        description: A unique value identifying this namespace.
+        required: true
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NamespaceDetail'
+          description: ''
+  /api/v2/namespaces/export/:
+    get:
+      operationId: v2_namespaces_export_retrieve
+      description: Namespaces as CSV. `search` matches name, tenant or siglum; `tenant`
+        narrows to one. Resource columns are reserved in Git, not measured usage.
+      parameters:
+      - in: query
+        name: cluster
+        schema:
+          type: string
+      - in: query
+        name: search
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+        description: '''all'' includes decommissioned'
+      - in: query
+        name: tenant
+        schema:
+          type: string
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v2/network/egress-routing/:
+    get:
+      operationId: v2_network_egress_routing_list
+      description: |-
+        Token only. Deliberately overrides the project-wide default.
+
+        Listed on every product view rather than inferred from the URL prefix:
+        DRF resolves authentication per view, so a view added to this package
+        without the mixin would silently fall back to the session default. Being
+        explicit means the omission is visible in the file rather than in a
+        behaviour nobody notices.
+      tags:
+      - v2
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EgressRoutingFlat'
+          description: ''
+  /api/v2/network/service-mesh/:
+    get:
+      operationId: v2_network_service_mesh_list
+      description: |-
+        Token only. Deliberately overrides the project-wide default.
+
+        Listed on every product view rather than inferred from the URL prefix:
+        DRF resolves authentication per view, so a view added to this package
+        without the mixin would silently fall back to the session default. Being
+        explicit means the omission is visible in the file rather than in a
+        behaviour nobody notices.
+      tags:
+      - v2
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ServiceMeshFlat'
+          description: ''
+  /api/v2/pipeline/config/:
+    get:
+      operationId: v2_pipeline_config_retrieve
+      description: Whether pipeline triggering is configured and permitted for the
+        signed-in user. The UI hides every trigger control when `enabled` is false.
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v2/pipeline/index/:
+    get:
+      operationId: v2_pipeline_index_retrieve
+      description: Existing tenants, their namespaces and their capsules, grouped
+        by cluster. Feeds the tenant and namespace picklists in the trigger form.
+        Decommissioned records are excluded -- they cannot be the target of a new
+        request.
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v2/pipeline/schema/:
+    get:
+      operationId: v2_pipeline_schema_retrieve
+      description: The onboarding request schema -- every operation, the fields it
+        accepts, and the rules for each -- fetched from the pipeline project and cached
+        briefly. 503 when it cannot be fetched, which the UI treats as 'triggering
+        unavailable' rather than an error.
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v2/pipeline/trigger/:
+    post:
+      operationId: v2_pipeline_trigger_create
+      description: |-
+        Start an onboarding pipeline. Body: `{"operation": ..., "payload": {...}}`.
+
+        Requires the caller's own GitLab personal access token in the `X-GitLab-Token` header. The request is made as them, so GitLab records the pipeline against their account. The token is used for that one call and is never stored, logged or put in the session. `payload.requester_email` is a different thing -- the customer who raised the ITSM ticket.
+
+        Field-level validation is the pipeline's own (pipeline-scripts/load-payload.sh); this endpoint checks only that the operation exists, that every key is a field that operation offers, and that the payload is scalar and within size.
+      tags:
+      - v2
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '502':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v2/platform/clusters/:
+    get:
+      operationId: v2_platform_clusters_list
+      description: |-
+        Token only. Deliberately overrides the project-wide default.
+
+        Listed on every product view rather than inferred from the URL prefix:
+        DRF resolves authentication per view, so a view added to this package
+        without the mixin would silently fall back to the session default. Being
+        explicit means the omission is visible in the file rather than in a
+        behaviour nobody notices.
+      tags:
+      - v2
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlatformClusterMetrics'
+          description: ''
+  /api/v2/platform/gpu-allocations/:
+    get:
+      operationId: v2_platform_gpu_allocations_list
+      description: |-
+        Every namespace with a GPU allocation, from `namespace-provisioner.gpuConfig`. Namespaces whose gpuConfig is absent or disabled are omitted entirely.
+
+        `allocation_type` is the requested mode (e.g. "full"). `gpu_count` is the number of GPUs requested. The `limit_*` fields are the per-container bounds from gpuConfig.limitRange, surfaced verbatim as declared in the repo.
+
+        Unpaginated: one call returns every GPU allocation.
+      tags:
+      - v2
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GPUAllocationFlat'
+          description: ''
+  /api/v2/requests/:
+    get:
+      operationId: v2_requests_retrieve
+      description: ITSM tickets and what each one produced. An entry's `type` is Tenant,
+        Namespace, Capsule or Route exception; `cluster`, `tenant` and `decommissioned`
+        are present where they apply, so the ticket can be read without opening each
+        record.
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: ''
+  /api/v2/route-exceptions/:
+    get:
+      operationId: v2_route_exceptions_list
+      description: |-
+        Every namespace holding an active route exception, with the cluster and tenant it belongs to and the ticket the exception was granted under.
+
+        Unpaginated: one call returns the complete set. Optional `cluster` narrows to a single cluster; `search` matches namespace name or request id. Ordered by grant date, most recent first.
+      parameters:
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RouteExceptionFlat'
+          description: ''
+  /api/v2/security/namespace-posture/:
+    get:
+      operationId: v2_security_namespace_posture_list
+      description: |-
+        Per-namespace security posture: Harbor image-scanning configuration and outbound S3 connectivity, joined onto the namespace's cluster and tenant.
+
+        `vulnerability_scanning` and `auto_sbom_generation` are only meaningful where `harbor_enabled` is true; they retain their last synced value otherwise. `cve_allowlist_count` is the number of CVEs explicitly excepted for the namespace -- any value above zero means image scanning will not block those CVEs.
+
+        Unpaginated: one call returns every namespace.
+      tags:
+      - v2
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SecurityPostureFlat'
+          description: ''
+  /api/v2/security/robot-accounts/:
+    get:
+      operationId: v2_security_robot_accounts_list
+      description: |-
+        Token only. Deliberately overrides the project-wide default.
+
+        Listed on every product view rather than inferred from the URL prefix:
+        DRF resolves authentication per view, so a view added to this package
+        without the mixin would silently fall back to the session default. Being
+        explicit means the omission is visible in the file rather than in a
+        behaviour nobody notices.
+      tags:
+      - v2
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RobotAccountFlat'
+          description: ''
+  /api/v2/security/route-exceptions/:
+    get:
+      operationId: v2_security_route_exceptions_list
+      description: |-
+        Every namespace holding an active route exception, with the cluster and tenant it belongs to and the ticket the exception was granted under.
+
+        Unpaginated: one call returns the complete set. Optional `cluster` narrows to a single cluster; `search` matches namespace name or request id. Ordered by grant date, most recent first.
+      parameters:
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - v2
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RouteExceptionFlat'
+          description: ''
+  /api/v2/siglums/:
+    get:
+      operationId: v2_siglums_retrieve
+      description: Siglums in use, and what carries each one. A namespace's or capsule's
+        own siglum resolves before its tenant's, so anything with an override is listed
+        under the siglum it actually belongs to.
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v2/siglums/export/:
+    get:
+      operationId: v2_siglums_export_retrieve
+      description: |-
+        Siglum holdings as CSV.
+
+        `siglum=ABDEF` gives one row per tenant, namespace and capsule under it. Omit it for one row per siglum. `cluster` narrows either; `status=all` includes decommissioned records.
+
+        Resource columns are reserved in Git, not measured usage.
+      parameters:
+      - in: query
+        name: cluster
+        schema:
+          type: string
+      - in: query
+        name: siglum
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v2/stack/helm-deployments/:
+    get:
+      operationId: v2_stack_helm_deployments_list
+      description: |-
+        Token only. Deliberately overrides the project-wide default.
+
+        Listed on every product view rather than inferred from the URL prefix:
+        DRF resolves authentication per view, so a view added to this package
+        without the mixin would silently fall back to the session default. Being
+        explicit means the omission is visible in the file rather than in a
+        behaviour nobody notices.
+      tags:
+      - v2
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HelmDeploymentFlat'
+          description: ''
+  /api/v2/stack/upstream-mirrors/:
+    get:
+      operationId: v2_stack_upstream_mirrors_list
+      description: |-
+        Token only. Deliberately overrides the project-wide default.
+
+        Listed on every product view rather than inferred from the URL prefix:
+        DRF resolves authentication per view, so a view added to this package
+        without the mixin would silently fall back to the session default. Being
+        explicit means the omission is visible in the file rather than in a
+        behaviour nobody notices.
+      tags:
+      - v2
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RegistryMirrorFlat'
+          description: ''
+  /api/v2/sync/:
+    post:
+      operationId: v2_sync_create
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v2/sync/status/:
+    get:
+      operationId: v2_sync_status_retrieve
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v2/tenants/:
+    get:
+      operationId: v2_tenants_list
+      parameters:
+      - in: query
+        name: cluster
+        schema:
+          type: string
+      - in: query
+        name: is_decommissioned
+        schema:
+          type: boolean
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTenantList'
+          description: ''
+  /api/v2/tenants/{name}/:
+    get:
+      operationId: v2_tenants_retrieve
+      parameters:
+      - in: path
+        name: name
+        schema:
+          type: string
+        description: Tenant Name
+        required: true
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantDetail'
+          description: ''
+  /api/v2/tenants/export/:
+    get:
+      operationId: v2_tenants_export_retrieve
+      description: Tenants as CSV, one row each, with what they hold. Namespace and
+        capsule counts are separate at every lifecycle.
+      parameters:
+      - in: query
+        name: cluster
+        schema:
+          type: string
+      - in: query
+        name: search
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+        description: '''all'' includes decommissioned'
+      - in: query
+        name: tenant
+        schema:
+          type: string
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v2/users/:
+    get:
+      operationId: v2_users_list
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedUserListList'
+          description: ''
+  /api/v2/users/{email}/:
+    get:
+      operationId: v2_users_retrieve
+      description: One person's access across the estate. `data` carries both namespace
+        and capsule memberships; each entry has a `kind` of `namespace` or `capsule`.
+      parameters:
+      - in: path
+        name: email
+        schema:
+          type: string
+        required: true
+      tags:
+      - v2
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+components:
+  schemas:
+    Capsule:
+      type: object
+      description: |-
+        A capsule and the quota it shares across its own namespaces.
+
+        `quota` is nested rather than flattened because it is the point of a
+        capsule: every value is stored exactly as the repo writes it ("16", "64Gi",
+        "1000Mi"), since normalising them would lose the distinction between a
+        request and a limit expressed in different units.
+      properties:
+        name:
+          type: string
+          maxLength: 255
+        tenant:
+          type: string
+          readOnly: true
+        cluster:
+          type: string
+          readOnly: true
+        lifecycle:
+          type: string
+          nullable: true
+          maxLength: 50
+        siglum:
+          type: string
+          readOnly: true
+        cost_center:
+          type: string
+          nullable: true
+          maxLength: 100
+        requester:
+          type: string
+          nullable: true
+          maxLength: 255
+        request_ticket:
+          type: string
+          nullable: true
+          maxLength: 100
+        is_decommissioned:
+          type: boolean
+        global_egress_ip_name:
+          type: string
+          nullable: true
+          maxLength: 255
+        quota:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        harbor:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        network_flows:
+          type: object
+          additionalProperties: {}
+          description: |-
+            Read out of the stored config rather than columns.
+
+            A capsule's allowedFlows block is not promoted to model fields the way a
+            namespace's is -- it lives in `config` verbatim. Shaped identically to
+            the namespace serializer's so the templates match.
+          readOnly: true
+        templates:
+          readOnly: true
+        operators:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+      required:
+      - cluster
+      - harbor
+      - name
+      - network_flows
+      - operators
+      - quota
+      - siglum
+      - templates
+      - tenant
+    CapsuleDetail:
+      type: object
+      description: |-
+        Everything about one capsule, for the detail page.
+
+        `config` is the rest of the provisioner block verbatim -- limit ranges,
+        retention policy, network policy, allowed flows, robot accounts. The page
+        renders it generically, so a key added to the capsule chart shows up without
+        a dashboard change, which is the same bargain the namespace section registry
+        makes.
+      properties:
+        name:
+          type: string
+          maxLength: 255
+        tenant:
+          type: string
+          readOnly: true
+        cluster:
+          type: string
+          readOnly: true
+        lifecycle:
+          type: string
+          nullable: true
+          maxLength: 50
+        siglum:
+          type: string
+          readOnly: true
+        cost_center:
+          type: string
+          nullable: true
+          maxLength: 100
+        requester:
+          type: string
+          nullable: true
+          maxLength: 255
+        request_ticket:
+          type: string
+          nullable: true
+          maxLength: 100
+        is_decommissioned:
+          type: boolean
+        global_egress_ip_name:
+          type: string
+          nullable: true
+          maxLength: 255
+        quota:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        harbor:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        network_flows:
+          type: object
+          additionalProperties: {}
+          description: |-
+            Read out of the stored config rather than columns.
+
+            A capsule's allowedFlows block is not promoted to model fields the way a
+            namespace's is -- it lives in `config` verbatim. Shaped identically to
+            the namespace serializer's so the templates match.
+          readOnly: true
+        templates:
+          readOnly: true
+        operators:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        owners:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        users:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        sections:
+          type: object
+          additionalProperties: {}
+          description: |-
+            The remaining provisioner blocks, in the shape DetailSection renders.
+
+            Previously this was handed over as raw `config` JSON and the page
+            printed it into a <pre>. That is a config file on screen, not a UI, and
+            it looked nothing like the namespace page beside it.
+
+            The namespace equivalent is driven by an explicit registry
+            (gitops/sections.py) because a namespace's blocks are known. A capsule's
+            are not -- the chart is still growing keys, and the whole point of
+            storing them verbatim is that a new one appears without a dashboard
+            change. So the shape is derived rather than declared: each top-level
+            block becomes a card, each leaf a labelled field. Same output contract,
+            so the same component renders both.
+          readOnly: true
+      required:
+      - cluster
+      - harbor
+      - name
+      - network_flows
+      - operators
+      - owners
+      - quota
+      - sections
+      - siglum
+      - templates
+      - tenant
+      - users
+    Cluster:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 255
+      required:
+      - name
+    DevSpaceFlat:
+      type: object
+      properties:
+        namespace:
+          type: string
+        devspace_user:
+          type: string
+          format: email
+        cluster:
+          type: string
+        cpu_requests:
+          type: number
+          format: double
+        mem_requests_gb:
+          type: number
+          format: double
+      required:
+      - cluster
+      - cpu_requests
+      - devspace_user
+      - mem_requests_gb
+      - namespace
+    EgressRoutingFlat:
+      type: object
+      properties:
+        namespace:
+          type: string
+        cluster:
+          type: string
+        egress_router:
+          type: string
+        egress_ips:
+          type: array
+          items:
+            type: string
+      required:
+      - cluster
+      - egress_ips
+      - egress_router
+      - namespace
+    FinOpsQuotaFlat:
+      type: object
+      properties:
+        namespace:
+          type: string
+        tenant:
+          type: string
+        cost_center:
+          type: string
+        siglum:
+          type: string
+        cpu_requests:
+          type: number
+          format: double
+        cpu_limits:
+          type: number
+          format: double
+        mem_requests_gb:
+          type: number
+          format: double
+        mem_limits_gb:
+          type: number
+          format: double
+        storage_requests_gb:
+          type: number
+          format: double
+      required:
+      - cost_center
+      - cpu_limits
+      - cpu_requests
+      - mem_limits_gb
+      - mem_requests_gb
+      - namespace
+      - siglum
+      - storage_requests_gb
+      - tenant
+    FinOpsUnattributed:
+      type: object
+      properties:
+        namespace:
+          type: string
+        tenant:
+          type: string
+        cluster:
+          type: string
+        cpu_requests:
+          type: number
+          format: double
+        mem_requests_gb:
+          type: number
+          format: double
+        reason:
+          type: string
+      required:
+      - cluster
+      - cpu_requests
+      - mem_requests_gb
+      - namespace
+      - reason
+      - tenant
+    GPUAllocationFlat:
+      type: object
+      properties:
+        cluster:
+          type: string
+        namespace:
+          type: string
+        tenant:
+          type: string
+        allocation_type:
+          type: string
+        gpu_count:
+          type: integer
+        limit_min:
+          type: string
+          nullable: true
+        limit_max:
+          type: string
+          nullable: true
+        limit_default:
+          type: string
+          nullable: true
+        limit_default_request:
+          type: string
+          nullable: true
+      required:
+      - allocation_type
+      - cluster
+      - gpu_count
+      - limit_default
+      - limit_default_request
+      - limit_max
+      - limit_min
+      - namespace
+      - tenant
+    HelmDeploymentFlat:
+      type: object
+      properties:
+        namespace:
+          type: string
+        cluster:
+          type: string
+        chart_name:
+          type: string
+        version:
+          type: string
+      required:
+      - chart_name
+      - cluster
+      - namespace
+      - version
+    NamespaceDetail:
+      type: object
+      description: Full namespace payload for the detail drawer. Shape unchanged.
+      properties:
+        name:
+          type: string
+          maxLength: 255
+        tenant:
+          type: string
+          readOnly: true
+        cluster:
+          type: string
+          readOnly: true
+        siglum:
+          type: string
+          readOnly: true
+        lifecycle:
+          type: string
+          nullable: true
+          maxLength: 50
+        is_devspace:
+          type: boolean
+        is_cso:
+          type: boolean
+        devspace_user:
+          type: string
+          format: email
+          nullable: true
+          maxLength: 254
+        request_ticket:
+          type: string
+          nullable: true
+          maxLength: 100
+        is_decommissioned:
+          type: boolean
+        assigned_egress:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        provided_egress:
+          readOnly: true
+        network_flows:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        routeException:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        operators:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        charts:
+          readOnly: true
+        registry_mirrors:
+          readOnly: true
+        templates:
+          readOnly: true
+        resourceQuota:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        harbor:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        gpu:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        owners:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        users:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        robotAccounts:
+          readOnly: true
+        sections:
+          type: object
+          additionalProperties: {}
+          description: |-
+            Sections published straight from the registry.
+
+            A declarative section marked auto_render needs no serializer field and
+            no template block: it appears here, and the frontend's section registry
+            renders it. The long-standing sections above keep their bespoke keys and
+            markup, so nothing here changes their shape.
+          readOnly: true
+      required:
+      - assigned_egress
+      - charts
+      - cluster
+      - gpu
+      - harbor
+      - name
+      - network_flows
+      - operators
+      - owners
+      - provided_egress
+      - registry_mirrors
+      - resourceQuota
+      - robotAccounts
+      - routeException
+      - sections
+      - siglum
+      - templates
+      - tenant
+      - users
+    NamespaceList:
+      type: object
+      description: |-
+        Trimmed payload for every table/list view of namespaces.
+
+        Field set is exactly what the consuming templates read, established by
+        grepping them rather than guessing:
+
+            namespaces/list.html   the namespaces table
+            dashboard_tab.html     the KPI drill-down (fetches page_size=500)
+            tenants/detail.html    the tenant's namespace panel
+            siglums_tab.html       the siglum match list
+
+        Two fields are deliberately narrower than their detail counterparts, because
+        no list consumer reads past them:
+
+            network_flows  omits 'connections' (only namespaces/detail.html renders
+                           it), which drops the network_connections query entirely
+            templates      omits 'content', the raw YAML of every custom resource --
+                           every consumer here only reads templates.length
+
+        Not built by subclassing the detail serializer: the cost is in the method
+        fields, so inheriting would compute them and then throw them away.
+      properties:
+        name:
+          type: string
+          maxLength: 255
+        tenant:
+          type: string
+          readOnly: true
+        cluster:
+          type: string
+          readOnly: true
+        lifecycle:
+          type: string
+          nullable: true
+          maxLength: 50
+        is_devspace:
+          type: boolean
+        is_cso:
+          type: boolean
+        is_decommissioned:
+          type: boolean
+        network_flows:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        routeException:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        operators:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        registry_mirrors:
+          readOnly: true
+        templates:
+          readOnly: true
+        harbor:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+      required:
+      - cluster
+      - harbor
+      - name
+      - network_flows
+      - operators
+      - registry_mirrors
+      - routeException
+      - templates
+      - tenant
+    PaginatedNamespaceListList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/NamespaceList'
+    PaginatedTenantList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Tenant'
+    PaginatedUserListList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserList'
+    PlatformClusterMetrics:
+      type: object
+      properties:
+        cluster_name:
+          type: string
+        total_tenants:
+          type: integer
+        total_namespaces:
+          type: integer
+        total_cpu_requests:
+          type: number
+          format: double
+        total_cpu_limits:
+          type: number
+          format: double
+        total_mem_requests_gb:
+          type: number
+          format: double
+        total_mem_limits_gb:
+          type: number
+          format: double
+        total_gpus_allocated:
+          type: integer
+      required:
+      - cluster_name
+      - total_cpu_limits
+      - total_cpu_requests
+      - total_gpus_allocated
+      - total_mem_limits_gb
+      - total_mem_requests_gb
+      - total_namespaces
+      - total_tenants
+    ProjectRoster:
+      type: object
+      properties:
+        namespace:
+          type: string
+        owners:
+          type: array
+          items:
+            type: string
+            format: email
+        users:
+          type: array
+          items:
+            type: string
+            format: email
+      required:
+      - namespace
+      - owners
+      - users
+    RegistryMirrorFlat:
+      type: object
+      properties:
+        namespace:
+          type: string
+        cluster:
+          type: string
+        mirror_name:
+          type: string
+        endpoint_url:
+          type: string
+          format: uri
+        image:
+          type: string
+      required:
+      - cluster
+      - endpoint_url
+      - image
+      - mirror_name
+      - namespace
+    RobotAccountFlat:
+      type: object
+      properties:
+        namespace:
+          type: string
+        account_name:
+          type: string
+        is_default:
+          type: boolean
+        permissions_count:
+          type: integer
+      required:
+      - account_name
+      - is_default
+      - namespace
+      - permissions_count
+    RouteExceptionFlat:
+      type: object
+      properties:
+        namespace:
+          type: string
+          readOnly: true
+        tenant:
+          type: string
+          readOnly: true
+        cluster:
+          type: string
+          readOnly: true
+        is_active:
+          type: boolean
+        request_id:
+          type: string
+          nullable: true
+          maxLength: 100
+        granted_at:
+          type: string
+          format: date
+          nullable: true
+        expires_at:
+          type: string
+          format: date
+          readOnly: true
+        days_remaining:
+          type: integer
+          readOnly: true
+        status:
+          type: string
+          readOnly: true
+        contacts:
+          type: string
+          readOnly: true
+      required:
+      - cluster
+      - contacts
+      - days_remaining
+      - expires_at
+      - namespace
+      - status
+      - tenant
+    SecurityPostureFlat:
+      type: object
+      properties:
+        namespace:
+          type: string
+        cluster:
+          type: string
+        tenant:
+          type: string
+        harbor_enabled:
+          type: boolean
+        vulnerability_scanning:
+          type: boolean
+        auto_sbom_generation:
+          type: boolean
+        cve_allowlist_count:
+          type: integer
+        s3_connection_enabled:
+          type: boolean
+      required:
+      - auto_sbom_generation
+      - cluster
+      - cve_allowlist_count
+      - harbor_enabled
+      - namespace
+      - s3_connection_enabled
+      - tenant
+      - vulnerability_scanning
+    ServiceMeshFlat:
+      type: object
+      properties:
+        control_plane_namespace:
+          type: string
+        cluster:
+          type: string
+        domain:
+          type: string
+        dataplane_namespaces:
+          type: array
+          items:
+            type: string
+      required:
+      - cluster
+      - control_plane_namespace
+      - dataplane_namespaces
+      - domain
+    Tenant:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 255
+        active_ns_count:
+          type: integer
+          readOnly: true
+          default: 0
+        siglum:
+          type: string
+          nullable: true
+          maxLength: 50
+        cost_center:
+          type: string
+          nullable: true
+          maxLength: 100
+        requester:
+          type: string
+          nullable: true
+          maxLength: 255
+        is_decommissioned:
+          type: boolean
+        request_ticket:
+          type: string
+          nullable: true
+          maxLength: 100
+        cluster:
+          type: string
+      required:
+      - active_ns_count
+      - cluster
+      - name
+    TenantDetail:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 255
+        active_ns_count:
+          type: integer
+          readOnly: true
+          default: 0
+        active_namespaces:
+          readOnly: true
+        decommissioned_namespaces:
+          readOnly: true
+        has_cso:
+          type: boolean
+          readOnly: true
+        siglum:
+          type: string
+          nullable: true
+          maxLength: 50
+        cost_center:
+          type: string
+          nullable: true
+          maxLength: 100
+        requester:
+          type: string
+          nullable: true
+          maxLength: 255
+        is_decommissioned:
+          type: boolean
+        request_ticket:
+          type: string
+          nullable: true
+          maxLength: 100
+        cluster:
+          type: string
+      required:
+      - active_namespaces
+      - active_ns_count
+      - cluster
+      - decommissioned_namespaces
+      - has_cso
+      - name
+    UserList:
+      type: object
+      properties:
+        email:
+          type: string
+        access_count:
+          type: integer
+        capsule_count:
+          type: integer
+          default: 0
+      required:
+      - access_count
+      - email
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: sessionid
+    tokenAuth:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: Token-based authentication with required prefix "Token"

@@ -78,7 +78,10 @@ opsPortalSync:                    # Ops portal -> Twenty companies/namespaces (d
   intervalMinutes: 60
   image: registry.access.redhat.com/ubi9/python-312-minimal:latest
   imagePullPolicy: IfNotPresent
-  mode: fixture                   # fixture | http (http not implemented, see files/ops_portal_sync.py)
+  mode: fixture                   # fixture (ConfigMap sample data) | http (real portal)
+  url: ""                         # http: portal base URL, e.g. https://ops.example.internal
+  secretName: ops-portal-sync     # http: key TOKEN (Authorization: Token ...), optional key SESSION (sessionid cookie)
+  caConfigMap: ""                 # http: optional ConfigMap with key ca-bundle.crt (internal CA)
   resources: *jobResources
 
 twenty:
