@@ -165,10 +165,10 @@ Company (customer, human-curated) 1 --- n Tenant 1 --- n Namespace
 - `fetch_ops_portal()` modes: `fixture` (default; `files/ops-portal-fixture.json` in the portal's API shapes, goes through the same `normalize()` as real responses) and `http` (`opsPortalSync.url`, secret `ops-portal-sync`: `TOKEN`, optional `SESSION`, optional CA ConfigMap).
 - **Field ownership**: the importer writes only the objects/fields above; plus `Tenant.company` when empty. Gone from portal -> `active=false` (namespaces, access), never deleted. An empty tenant list aborts the run (outage guard). Latest snapshot only, history stays in Prometheus/chargeback. `usageUpdatedAt` is only touched when the numbers change, so re-runs make 0 changes.
 - **Open questions for the portal team**:
-  1. **Auth**: `/tenants/` and `/namespaces/` are `cookieAuth` (session) in the spec, only the finops/devex endpoints accept `Authorization: Token`. We need a token for all four endpoints; until then `SESSION` can hold a session cookie (expires, fragile).
-  2. Is `siglum` / `cost_center` a reliable pointer to the customer? (drives auto-linking)
+  1. **Auth**: `/tenants/` and `/namespaces/` are `cookieAuth` (session) in the spec, only the finops/devex endpoints accept `Authorization: Token`. We need a token for all four endpoints; until then `SESSION` can hold a session cookie (expires, fragile). **Status: being asked.**
+  2. ~~Is `siglum` / `cost_center` a reliable pointer to the customer?~~ **Yes (confirmed)**: auto-linking by `sigla`/`costCenters` is the primary path.
   3. Quotas are reservations in Git ("requests"), not measured usage: fine for sizing, say so on the customer page. Live usage would come from Prometheus.
-  4. Users list: are service accounts/robots in the rosters? Expected volume (tenants, namespaces, users) to size the first load (about 1 REST write per record).
+  4. ~~Service accounts in the rosters?~~ **No (confirmed)**, every roster entry is a person. Still open: expected volume (tenants, namespaces, users) to size the first load (about 1 REST write per record).
   5. Tenant name unique across clusters? (we key tenants and namespaces by name).
   6. Capsules (delegated slices with a shared quota) are not imported yet; add as a Tenant attribute or object if wanted.
 
