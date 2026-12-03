@@ -7,3 +7,5 @@ chart/*/Chart.lock
 *.key
 *.env
 *.original.md
+__pycache__/
+*.pyc

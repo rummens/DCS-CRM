@@ -8,8 +8,12 @@ URL: https://twenty.apps-crc.testing (edge TLS Route).
 chart/twenty-crm/
   Chart.yaml, values.yaml (prod-like), values-crc.yaml (CRC overrides), UPSTREAM.md
   charts/twenty/      vendored upstream chart (unmodified; tests/ omitted)
-  templates/          Secret, CNPG Cluster, Redis, Route  (Argo sync waves -3,-2,-1,+1)
+  templates/          Secret, CNPG Cluster, Redis, Route, CronJobs (Argo sync waves -3,-2,-1,+1,+2)
+  files/              job scripts (ConfigMap `crm-scripts`): crmlib.py (shared), gitlab_crm_sync.py,
+                      google_forms_sync.py, ops_portal_sync.py, ops-portal-fixture.json
 scripts/vendor.sh     replace charts/twenty from a new upstream tag
+scripts/twenty_schema.py   idempotent: create the custom objects/fields/relations in Twenty (run once per workspace)
+tests/                offline checks (python3 tests/test_google_forms.py)
 ```
 
 ## Architecture (namespace `twenty-crm`)
@@ -97,18 +101,18 @@ Test target: GitLab.com **free tier** (no epics, no custom fields) -> **issues**
 - GitLab custom fields (`CRM` text field) are Premium/Ultimate only and were dropped. On Ultimate the block approach still works; epics need the group epics API (not implemented).
 
 **Run**: `chart/twenty-crm/files/gitlab_crm_sync.py` (stdlib only, `--dry-run` prints the plan, non-zero exit on errors, 429 backoff, idempotent: second run = 0 changes).
-Env: `GITLAB_URL`, `GITLAB_GROUP`, `GITLAB_TOKEN`, `TWENTY_URL` (internal), `TWENTY_PUBLIC_URL`, `TWENTY_API_KEY`, `LABEL_PREFIX`, `LABEL_COLOR`, `GITLAB_CA_BUNDLE`, `TWENTY_CA_BUNDLE`.
+Shared code (env, HTTP with retries, Twenty client, run records, tick/sync-now) is in `files/crmlib.py`. Env: `GITLAB_URL`, `GITLAB_GROUP`, `GITLAB_TOKEN`, `TWENTY_URL` (internal), `TWENTY_PUBLIC_URL`, `TWENTY_API_KEY`, `LABEL_PREFIX`, `LABEL_COLOR`, `GITLAB_CA_BUNDLE`, `TWENTY_CA_BUNDLE`.
 (Script lives in the chart because `.Files.Get` cannot read outside it.)
 
-**Status, logs and \"Sync now\" inside Twenty** (no OpenShift UI needed): custom object **GitLab sync run** (sidebar).
+**Status, logs and \"Sync now\" inside Twenty** (no OpenShift UI needed): custom object **Sync run** (sidebar; field *Job* = GITLAB / GOOGLE_FORMS / OPS_PORTAL, shared by all three jobs).
 Every run writes a record: status (Requested/Running/Success/Failed), trigger (Manual/Schedule), start/finish, duration, customers, issues seen, changes, errors, full log, **Raw log** (every HTTP call with status/ms, retries/429s, full tracebacks, pod name; no tokens), history: last 200.
-**To sync now: open GitLab sync runs -> + New -> Save** (a new record defaults to status Requested); within ~1 minute it turns Running -> Success/Failed with the log. Several requests at once are served by one run.
-The object and fields were created via the metadata API (`POST /rest/metadata/objects` + `/fields`; not in Helm, so recreate on a fresh Twenty: object `gitlabSyncRun`; fields status SELECT, trigger SELECT, startedAt/finishedAt DATE_TIME, durationSeconds/customers/issuesSeen/changes/errors NUMBER, log TEXT, rawLog TEXT).
+**To sync now: open Sync runs -> + New -> pick the Job -> Save** (a new record defaults to status Requested, Job GITLAB); within ~1 minute it turns Running -> Success/Failed with the log. Several requests at once are served by one run.
+The object and fields come from `scripts/twenty_schema.py` (metadata API, not Helm; see Stage 3).
 Not a Twenty *app* (front components / logic functions): that needs the Node build/publish toolchain and, for a real button, a service with Kubernetes RBAC. A command-menu button via a Twenty app is a possible later upgrade.
 
 Crashes before the script can reach Twenty (bad env/config, Twenty down) cannot create a record: see the failed Job/pod logs in OpenShift (`oc logs job/<name> -n twenty-crm`).
 
-**Deploy**: `gitlabSync.enabled=true` (values-crc.yaml): CronJob ticks every minute (`--tick`; real sync every `intervalMinutes`=10 or on request; `concurrencyPolicy: Forbid`), sync-wave 2, restricted SCC, script from ConfigMap.
+**Deploy**: `gitlabSync.enabled=true` (values-crc.yaml): CronJob ticks every minute (`--tick`; real sync every `intervalMinutes`=10 or on request; `concurrencyPolicy: Forbid`), sync-wave 2, restricted SCC, scripts from ConfigMap `crm-scripts`.
 Create the secret once (never in values): `oc create secret generic gitlab-sync -n twenty-crm --from-literal=GITLAB_TOKEN=... --from-literal=TWENTY_API_KEY=...`.
 Image `registry.access.redhat.com/ubi9/python-312-minimal` must be mirrored for air-gap. Internal GitLab CA: ConfigMap with key `ca-bundle.crt`, set `gitlabSync.caConfigMap`.
 
@@ -121,7 +125,38 @@ Image `registry.access.redhat.com/ubi9/python-312-minimal` must be mirrored for 
 - Any HTTP/API error -> logged, exit non-zero, CronJob marked failed (retry next run; `backoffLimit: 0`).
 - Issues in archived/ moved projects or without edit permission fail the PUT and are reported.
 
+## Stage 3: ingest (Google Forms sign-ups, Ops portal tenants)
+
+Nothing calls into the cluster: every pipeline **pulls**, in two steps with a JSON file contract between them.
+```
+Google Sheet (form responses) --fetch--> signup.v1 JSON --import--> Twenty: Signup (+ Person)
+Ops portal (fixture | http)   --fetch--> tenant.v1 JSON --import--> Twenty: Company rollups, Namespace (+ Person)
+```
+In-cluster both steps run in one CronJob. If production forbids outbound traffic to Google, run `fetch` on the connected side and carry the file over:
+`python3 google_forms_sync.py --fetch-only --out x.json` ... `python3 google_forms_sync.py --from-file x.json` (`--fetch-only` needs no Twenty access). Every script also has `--dry-run` and `--tick` (cron: run records + sync now).
+
+**One-time schema**: `TWENTY_URL=... TWENTY_API_KEY=... python3 scripts/twenty_schema.py` creates objects `syncRun`, `signup`, `namespace`, the Company fields (`opsPortalId` unique, rollups) and the relations (Signup -> Person/Company, Namespace -> Company). Safe to re-run. (`job` is a reserved field name in Twenty, so the select is `jobType`.)
+
+### Pipeline A: Google Forms
+- Source: the form's linked **Sheet**, Sheets API v4, **service account** (share the sheet read-only with its e-mail). Token = JWT bearer grant, RS256 signed with the `openssl` CLI (stdlib cannot). The `ubi9/python-312-minimal` image has **no openssl** -> this job uses `ubi9/python-312` (has it; checked). Forms API not used: the sheet has everything.
+- Secret `google-forms-sync` (key `sa.json` = service-account JSON). Values: `googleFormsSync.sheetId`, `.range` (tab), `.columns` (normalized field -> sheet header), optional `.proxy` (`HTTPS_PROXY`).
+- Egress for the firewall request: **`oauth2.googleapis.com`** and **`sheets.googleapis.com`** (HTTPS 443).
+- `signup.v1`: `{sourceId, submittedAt, email, firstName, lastName, department, needs, raw{}}`, `sourceId = sha256(timestamp + email)` (raw serial value of the timestamp cell, so it is stable). Timestamps are converted from the sheet's time zone to UTC.
+- Twenty `signup`: title, submittedAt, department, needs (rich text), rawAnswers, `sourceId` (unique), status NEW/ACCEPTED/REJECTED/DUPLICATE (default NEW), relation Person, relation Company (empty).
+- Import: skip when `sourceId` exists; Person found by e-mail (primary or additional, case-insensitive) or created. **A sign-up never creates a Company.** Triage by hand: open the Sign-up, set status, pick/create the Company, then set `syncToGitlab` on that Company: the GitLab job picks it up on its next run.
+
+### Pipeline B: Ops portal (dummy, parked)
+- `fetch_ops_portal()` in `files/ops_portal_sync.py`: mode `fixture` (default; `files/ops-portal-fixture.json` via ConfigMap: 4 tenants: 2 match existing customers by name, 1 new, 1 without namespaces) or `http` (raises `NotImplementedError`, TODO in code).
+- `tenant.v1`: `{opsPortalId, name, department, focalPoints[{email, firstName, lastName}], namespaces[{name, cluster, cpuRequestCores, memoryRequestGi, storageGi, pods}], collectedAt}`. (`department` travels in the contract but has no Twenty field yet.)
+- Matching: `opsPortalId`; else exact case-insensitive Company name (id is then stored); else create Company with `syncToGitlab=false`. Focal points: Person by e-mail, created if missing, linked to the Company only when they have none; names are never overwritten.
+- **Field ownership**: the importer writes only Company `opsPortalId`, `namespaceCount`, `cpuRequestCores`, `memoryRequestGi`, `storageGi`, `usageUpdatedAt` (read-only by convention) and the `namespace` object (name, cluster, metrics, `active`, `lastSeen`). Namespaces missing from a run get `active=false`, never deleted. An empty tenant list aborts the run (outage guard). Only the latest snapshot is stored; history stays in Prometheus/chargeback. `collectedAt` comes from the source so re-runs are idempotent.
+- **Open for the real API**: base URL (+ CA), auth (token / OIDC client credentials / mTLS), paging, field mapping to `tenant.v1`, request-based or live usage, authoritative `collectedAt`, how departments should map into Twenty.
+
+**Deploy**: `googleFormsSync.*` / `opsPortalSync.*` in values (disabled by default; ops enabled in `values-crc.yaml`), one CronJob each (`google-forms-sync`, `ops-portal-sync`), restricted-v2, same sizing as stage 2. All use the Twenty API key from secret `twentyApiSecret` (default `gitlab-sync`).
+
 ## Open TODOs
+- [ ] Stage 3: real Ops portal API (list above); Google Forms live test with the real sheet; schema script does not yet cover the stage 2 Company fields (`gitlabLabel`, `syncToGitlab`, `gitlabIssues`); run `twenty_schema.py` from an Argo PostSync hook instead of by hand.
+- [ ] Stage 3 prod: mirror `ubi9/python-312`; firewall request for the two Google hosts (or the `--fetch-only` split).
 - [ ] Replace placeholder secrets in `values.yaml` with SealedSecrets (`twenty-tokens`: `accessToken`, `encryptionKey`), set `secrets.create=false`.
 - [ ] Argo CD: add custom Lua health check for CNPG `Cluster` so sync wave -2 waits for ready.
 - [ ] Upstream Deployments cannot carry sync-wave annotations without a patch (wave 0 only).

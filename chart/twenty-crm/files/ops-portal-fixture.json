@@ -1,0 +1,18 @@
+[
+  {"opsPortalId": "T-1001", "name": "flight ops", "department": "Flight Operations",
+   "focalPoints": [{"email": "clara.wendt@example.test", "firstName": "Clara", "lastName": "Wendt"},
+                   {"email": "tom.berger@example.test", "firstName": "Tom", "lastName": "Berger"}],
+   "namespaces": [{"name": "flightops-prod", "cluster": "prod-1", "cpuRequestCores": 12.5, "memoryRequestGi": 48, "storageGi": 500, "pods": 31},
+                  {"name": "flightops-test", "cluster": "test-1", "cpuRequestCores": 2, "memoryRequestGi": 8, "storageGi": 50, "pods": 6}],
+   "collectedAt": "2026-12-03T06:00:00Z"},
+  {"opsPortalId": "T-1002", "name": "Ground Systems", "department": "Ground Operations",
+   "focalPoints": [{"email": "ben.vogel@example.test", "firstName": "Ben", "lastName": "Vogel"}],
+   "namespaces": [{"name": "ground-prod", "cluster": "prod-1", "cpuRequestCores": 6, "memoryRequestGi": 24, "storageGi": 200, "pods": 14}],
+   "collectedAt": "2026-12-03T06:00:00Z"},
+  {"opsPortalId": "T-1003", "name": "Cabin Services", "department": "Cabin & Catering",
+   "focalPoints": [{"email": "mia.sommer@example.test", "firstName": "Mia", "lastName": "Sommer"}],
+   "namespaces": [{"name": "cabin-prod", "cluster": "prod-2", "cpuRequestCores": 3.5, "memoryRequestGi": 16, "storageGi": 100, "pods": 9}],
+   "collectedAt": "2026-12-03T06:00:00Z"},
+  {"opsPortalId": "T-1004", "name": "Line Maintenance", "department": "Technical",
+   "focalPoints": [], "namespaces": [], "collectedAt": "2026-12-03T06:00:00Z"}
+]

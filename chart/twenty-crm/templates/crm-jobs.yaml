@@ -1,0 +1,47 @@
+{{- if or .Values.gitlabSync.enabled .Values.googleFormsSync.enabled .Values.opsPortalSync.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: crm-scripts
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+data:
+{{- range $path, $_ := .Files.Glob "files/*.py" }}
+  {{ base $path }}: |
+{{ $.Files.Get $path | indent 4 }}
+{{- end }}
+  ops-portal-fixture.json: |
+{{ .Files.Get "files/ops-portal-fixture.json" | indent 4 }}
+{{- end }}
+{{- if .Values.gitlabSync.enabled }}
+---
+{{- $c := .Values.gitlabSync }}
+{{- $env := printf `- {name: GITLAB_URL, value: %s}
+- {name: GITLAB_GROUP, value: %s}
+- {name: LABEL_PREFIX, value: %s}
+- name: GITLAB_TOKEN
+  valueFrom: {secretKeyRef: {name: %s, key: GITLAB_TOKEN}}` ($c.gitlabUrl | quote) ((required "gitlabSync.group" $c.group) | quote) ($c.labelPrefix | quote) $c.secretName }}
+{{- $mounts := "" }}{{ $vols := "" }}
+{{- if $c.caConfigMap }}
+{{- $env = printf "%s\n- {name: GITLAB_CA_BUNDLE, value: /ca/ca-bundle.crt}" $env }}
+{{- $mounts = "- {name: ca, mountPath: /ca}" }}
+{{- $vols = printf "- name: ca\n  configMap: {name: %s}" $c.caConfigMap }}
+{{- end }}
+{{ include "crm.cronjob" (dict "root" $ "name" "gitlab-sync" "cfg" $c "script" "gitlab_crm_sync.py" "env" $env "mounts" $mounts "volumes" $vols) }}
+{{- end }}
+{{- if .Values.googleFormsSync.enabled }}
+---
+{{- $c := .Values.googleFormsSync }}
+{{- $env := printf `- {name: GOOGLE_SHEET_ID, value: %s}
+- {name: GOOGLE_SHEET_RANGE, value: %s}
+- {name: GOOGLE_FORMS_COLUMNS, value: %s}` ((required "googleFormsSync.sheetId" $c.sheetId) | quote) ($c.range | quote) ($c.columns | toJson | quote) }}
+{{- $mounts := "- {name: google, mountPath: /secrets/google, readOnly: true}" }}
+{{- $vols := printf "- name: google\n  secret: {secretName: %s}" $c.secretName }}
+{{ include "crm.cronjob" (dict "root" $ "name" "google-forms-sync" "cfg" $c "script" "google_forms_sync.py" "env" $env "mounts" $mounts "volumes" $vols) }}
+{{- end }}
+{{- if .Values.opsPortalSync.enabled }}
+---
+{{- $c := .Values.opsPortalSync }}
+{{- $env := printf "- {name: OPS_PORTAL_MODE, value: %s}\n- {name: OPS_PORTAL_FIXTURE, value: /script/ops-portal-fixture.json}" ($c.mode | quote) }}
+{{ include "crm.cronjob" (dict "root" $ "name" "ops-portal-sync" "cfg" $c "script" "ops_portal_sync.py" "env" $env "mounts" "" "volumes" "") }}
+{{- end }}

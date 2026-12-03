@@ -34,7 +34,11 @@ redis:
 
 # Stage 2: Twenty -> GitLab labels + managed customer block on issues. Secret `gitlab-sync`
 # (GITLAB_TOKEN, TWENTY_API_KEY) is created manually, never in values.
-gitlabSync:
+# Jobs (stage 2 + 3): one CronJob per pipeline, all run files/*.py from the ConfigMap `crm-scripts`.
+# The Twenty API key lives in secret `twentyApiSecret` (key TWENTY_API_KEY), created manually, never in values.
+twentyApiSecret: gitlab-sync
+
+gitlabSync:                       # Twenty -> GitLab (secret `secretName`: GITLAB_TOKEN)
   enabled: false
   schedule: "* * * * *"          # tick every minute: honours "sync now" requests, otherwise syncs every intervalMinutes
   intervalMinutes: 10
@@ -45,9 +49,37 @@ gitlabSync:
   labelPrefix: "customer/"
   secretName: gitlab-sync
   caConfigMap: ""                 # optional ConfigMap with key ca-bundle.crt for an internal GitLab CA
-  resources:
+  resources: &jobResources
     requests: {cpu: 20m, memory: 64Mi}
     limits: {cpu: 200m, memory: 128Mi}
+
+googleFormsSync:                  # Google Sheet (form responses) -> Twenty signups; needs the `openssl` CLI => full UBI image
+  enabled: false
+  schedule: "* * * * *"
+  intervalMinutes: 10
+  image: registry.access.redhat.com/ubi9/python-312:latest           # mirror; pin a tag/digest
+  imagePullPolicy: IfNotPresent
+  secretName: google-forms-sync   # key sa.json = service-account JSON (sheet shared read-only with its e-mail)
+  sheetId: ""
+  range: "Form Responses 1"       # tab name
+  columns:                        # normalized field -> header in the sheet
+    timestamp: Timestamp
+    email: Email Address
+    firstName: First name
+    lastName: Last name
+    department: Department
+    needs: What do you need?
+  proxy: ""                       # optional HTTPS_PROXY for oauth2.googleapis.com + sheets.googleapis.com
+  resources: *jobResources
+
+opsPortalSync:                    # Ops portal -> Twenty companies/namespaces (dummy: fixture mode only)
+  enabled: false
+  schedule: "* * * * *"
+  intervalMinutes: 60
+  image: registry.access.redhat.com/ubi9/python-312-minimal:latest
+  imagePullPolicy: IfNotPresent
+  mode: fixture                   # fixture | http (http not implemented, see files/ops_portal_sync.py)
+  resources: *jobResources
 
 twenty:
   fullnameOverride: twenty        # => Service "twenty-server"
