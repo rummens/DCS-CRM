@@ -1,0 +1,40 @@
+{{- if .Values.kasten.enabled }}
+# DRAFT Kasten K10 policy: backs up everything in this namespace (CNPG PVC, Twenty file-storage PVCs, manifests).
+# Consistency of the DB volume: crash-consistent CSI snapshot (Postgres replays WAL; data + WAL are on the same PVC).
+# For application-consistent / PITR backups see docs/integration-checklist.md (CNPG-native backup, Kanister hooks).
+apiVersion: config.kio.kasten.io/v1alpha1
+kind: Policy
+metadata:
+  name: {{ .Release.Name }}-backup
+  namespace: {{ .Values.kasten.policyNamespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  frequency: {{ .Values.kasten.frequency | quote }}
+  {{- with .Values.kasten.subFrequency }}
+  subFrequency:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  retention:
+    {{- toYaml .Values.kasten.retention | nindent 4 }}
+  selector:
+    matchExpressions:
+      - key: k10.kasten.io/appNamespace
+        operator: In
+        values:
+          - {{ .Release.Namespace }}
+  actions:
+    - action: backup
+    {{- if .Values.kasten.exportProfile }}
+    - action: export
+      exportParameters:
+        frequency: {{ .Values.kasten.frequency | quote }}
+        profile:
+          name: {{ .Values.kasten.exportProfile }}
+          namespace: {{ .Values.kasten.exportProfileNamespace }}
+        exportData:
+          enabled: {{ .Values.kasten.exportData }}
+      retention:
+        {{- toYaml .Values.kasten.retention | nindent 8 }}
+    {{- end }}
+{{- end }}

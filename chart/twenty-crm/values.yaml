@@ -84,6 +84,17 @@ opsPortalSync:                    # Ops portal -> Twenty companies/namespaces (d
   caConfigMap: ""                 # http: optional ConfigMap with key ca-bundle.crt (internal CA)
   resources: *jobResources
 
+# Kasten K10 backup (DRAFT, not verified against a real K10; see docs/integration-checklist.md). Needs the K10 CRDs, so off by default.
+kasten:
+  enabled: false
+  policyNamespace: kasten-io      # namespace where K10 watches Policies (the Application's project must allow it)
+  frequency: "@daily"
+  subFrequency: {minutes: [0], hours: [2]}   # 02:00 in the cluster time zone
+  retention: {daily: 7, weekly: 4, monthly: 6, yearly: 0}
+  exportProfile: ""               # K10 location Profile (object storage) for the export action; empty = local snapshots only
+  exportProfileNamespace: kasten-io
+  exportData: true                # export the data, not just the metadata (needed for a real off-cluster backup)
+
 twenty:
   fullnameOverride: twenty        # => Service "twenty-server"
   image:

@@ -183,7 +183,11 @@ Company (customer, human-curated) 1 --- n Tenant 1 --- n Namespace
 
 **Deploy**: `googleFormsSync.*` / `opsPortalSync.*` in values (disabled by default; ops enabled in `values-crc.yaml`), one CronJob each (`google-forms-sync`, `ops-portal-sync`), restricted-v2, same sizing as stage 2. All use the Twenty API key from secret `twentyApiSecret` (default `gitlab-sync`).
 
+## Backup (Kasten K10, draft)
+`templates/kasten-policy.yaml` (values `kasten.*`, off by default) renders one K10 Policy for the whole namespace (CNPG PVC + file storage). Unverified draft; the remaining work, decisions and real values are in `docs/integration-checklist.md`.
+
 ## Open TODOs
+- [ ] Backup: see `docs/integration-checklist.md` section 1 (K10 policy is a draft, restore never tested).
 - [ ] Stage 3: answers to the portal questions above (auth first), then `opsPortalSync.mode=http`; Google Forms live test with the real sheet; schema script does not yet cover the stage 2 Company fields (`gitlabLabel`, `syncToGitlab`, `gitlabIssues`); run `twenty_schema.py` from an Argo PostSync hook instead of by hand.
 - [ ] Stage 3 prod: mirror `ubi9/python-312`; firewall request for the two Google hosts (or the `--fetch-only` split).
 - [ ] Replace placeholder secrets in `values.yaml` with SealedSecrets (`twenty-tokens`: `accessToken`, `encryptionKey`), set `secrets.create=false`.
