@@ -13,6 +13,7 @@ chart/twenty-crm/
                       google_forms_sync.py, ops_portal_sync.py, ops-portal-fixture.json
 scripts/vendor.sh     replace charts/twenty from a new upstream tag
 scripts/twenty_schema.py   idempotent: create the custom objects/fields/relations in Twenty (run once per workspace)
+scripts/twenty_views.py    idempotent: views, kanban and the "Customer status" dashboard in Twenty (run after twenty_schema.py)
 tests/                offline checks (python3 tests/test_google_forms.py)
 ```
 
@@ -136,6 +137,14 @@ In-cluster both steps run in one CronJob. If production forbids outbound traffic
 `python3 google_forms_sync.py --fetch-only --out x.json` ... `python3 google_forms_sync.py --from-file x.json` (`--fetch-only` needs no Twenty access). Every script also has `--dry-run` and `--tick` (cron: run records + sync now).
 
 **One-time schema**: `TWENTY_URL=... TWENTY_API_KEY=... python3 scripts/twenty_schema.py` creates objects `syncRun`, `signup`, `tenant`, `namespace`, `tenantAccess`, the Company fields (`sigla`, `costCenters`, rollups), `Person.opsPortalUser` and the relations. Safe to re-run. (`job` is a reserved field name in Twenty, so the select is `jobType`.)
+
+### Twenty UI: sync runs, customer status, dashboard
+`python3 scripts/twenty_views.py` (after `twenty_schema.py`; same env) builds the UI on top of the schema. Safe to re-run; existing views/widgets are matched by name and left alone.
+- **Sync runs** stay one menu item. Field **Source** (`jobType`, coloured: 🦊 GitLab, 📋 Google Forms, 🛠 Ops portal) and **Result** (`result`: ⏳ Pending, ✅ Passed, ❌ Failed, written by every job run) are columns of *All Sync runs*; the view tabs/dropdown give one view per source plus **❌ Failed** (across all sources).
+- **Company** gets **Customer status** (`customerStatus`: 🆕 New (default), 🎯 Potential, ✅ Onboarded, 👋 Offboarded) and **Origin** (`origin`: 👤 Manual, 📋 Google Forms, 🛠 Ops portal, 🦊 GitLab; default Manual). *Who* created a manually created company is Twenty's built-in **Created by** field (person or API key), shown next to Origin in the views. No job creates companies today, so Origin is Manual for all; a future job that creates companies must set `origin` itself. Existing companies were backfilled: Onboarded when `syncToGitlab` was on, otherwise New, Origin Manual.
+- Views: **Customer pipeline** (kanban by status), **Customers by status** (table).
+- Dashboard **Customer status**: tiles per status, pie by status, bar by origin, namespaces per customer, sync runs by result. Built through Twenty's internal metadata GraphQL API (no public contract): if a Twenty upgrade breaks the script, the views/dashboard can still be edited by hand in the UI.
+- Status is a free label today; nothing in the jobs depends on it (e.g. the GitLab sync still keys on `syncToGitlab`). Natural next step: sync only Onboarded customers, and move Onboarded -> Offboarded automatically when all tenants are inactive.
 
 ### Pipeline A: Google Forms
 - Source: the form's linked **Sheet**, Sheets API v4, **service account** (share the sheet read-only with its e-mail). Token = JWT bearer grant, RS256 signed with the `openssl` CLI (stdlib cannot). The `ubi9/python-312-minimal` image has **no openssl** -> this job uses `ubi9/python-312` (has it; checked). Forms API not used: the sheet has everything.

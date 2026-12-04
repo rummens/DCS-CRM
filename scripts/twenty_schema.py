@@ -15,9 +15,10 @@ COL = ["blue", "orange", "green", "red", "gray", "purple", "turquoise", "yellow"
 
 
 def sel(name, label, values, default=None, icon="IconList"):
+    """values: "VALUE" or ("VALUE", "Label", "color")."""
+    vs = [v if isinstance(v, tuple) else (v, v.replace("_", " ").title(), COL[i % len(COL)]) for i, v in enumerate(values)]
     return dict(type="SELECT", name=name, label=label, icon=icon,
-                options=[dict(label=v.replace("_", " ").title(), value=v, color=COL[i % len(COL)], position=i)
-                         for i, v in enumerate(values)],
+                options=[dict(label=l, value=v, color=c, position=i) for i, (v, l, c) in enumerate(vs)],
                 **({"defaultValue": f"'{default}'"} if default else {}))
 
 
@@ -27,7 +28,10 @@ def f(type_, name, label, icon="IconHash", **kw):
 
 OBJECTS = {
     "syncRun": dict(labels=("Sync run", "Sync runs"), icon="IconRefresh", fields=[
-        sel("jobType", "Job", ["GITLAB", "GOOGLE_FORMS", "OPS_PORTAL"], "GITLAB", "IconBriefcase"),
+        sel("jobType", "Source", [("GITLAB", "🦊 GitLab", "orange"), ("GOOGLE_FORMS", "📋 Google Forms", "green"),
+                                  ("OPS_PORTAL", "🛠 Ops portal", "blue")], "GITLAB", "IconBriefcase"),
+        sel("result", "Result", [("PENDING", "⏳ Pending", "gray"), ("PASSED", "✅ Passed", "green"), ("FAILED", "❌ Failed", "red")],
+            "PENDING", "IconCircleCheck"),
         sel("status", "Status", ["REQUESTED", "RUNNING", "SUCCESS", "FAILED"], "REQUESTED", "IconActivity"),
         sel("trigger", "Trigger", ["MANUAL", "SCHEDULE"], "MANUAL", "IconBolt"),
         f("DATE_TIME", "startedAt", "Started", "IconClock"), f("DATE_TIME", "finishedAt", "Finished", "IconClock"),
@@ -62,6 +66,11 @@ OBJECTS = {
         description="A Person's access to a Tenant (OWNER wins over USER). Written by the importer."),
 }
 COMPANY_FIELDS = [
+    sel("customerStatus", "Customer status", [("NEW", "🆕 New", "blue"), ("POTENTIAL", "🎯 Potential", "yellow"),
+                                              ("ONBOARDED", "✅ Onboarded", "green"), ("OFFBOARDED", "👋 Offboarded", "gray")],
+        "NEW", "IconTargetArrow"),
+    sel("origin", "Origin", [("MANUAL", "👤 Manual (see Created by)", "gray"), ("GOOGLE_FORMS", "📋 Google Forms", "green"),
+                             ("OPS_PORTAL", "🛠 Ops portal", "blue"), ("GITLAB", "🦊 GitLab", "orange")], "MANUAL", "IconRoute"),
     f("TEXT", "sigla", "Sigla", "IconTag"), f("TEXT", "costCenters", "Cost centers", "IconCoin"),
     f("NUMBER", "namespaceCount", "Namespaces"), f("NUMBER", "cpuRequestCores", "CPU requests (cores)"),
     f("NUMBER", "memoryRequestGi", "Memory requests (Gi)"), f("NUMBER", "storageGi", "Storage (Gi)"),
@@ -81,7 +90,16 @@ def objects():
 
 
 def ensure_field(obj, spec):
-    if any(x["name"] == spec["name"] for x in obj["fields"]):
+    cur = next((x for x in obj["fields"] if x["name"] == spec["name"]), None)
+    if cur:
+        if spec["type"] == "SELECT":   # keep option ids, update labels/colors, add new values
+            old = {o["value"]: o for o in cur.get("options") or []}
+            new = [dict(o, **({"id": old[o["value"]]["id"]} if o["value"] in old else {})) for o in spec["options"]]
+            if [(o["value"], o["label"], o["color"]) for o in new] != [(o["value"], o["label"], o["color"]) for o in sorted(old.values(), key=lambda o: o["position"])]:
+                log(f"{'[dry-run] ' if DRY else ''}options {obj['nameSingular']}.{spec['name']}")
+                changed()
+                if not DRY:
+                    tw("PATCH", f"/rest/metadata/fields/{cur['id']}", {"options": new})
         return
     log(f"{'[dry-run] ' if DRY else ''}field {obj['nameSingular']}.{spec['name']}")
     changed()

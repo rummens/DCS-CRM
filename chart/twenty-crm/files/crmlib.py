@@ -140,7 +140,7 @@ def tick(job, run):
         recs, trigger = [r], "SCHEDULE"
     t0 = time.time()
     for r in recs:
-        tw("PATCH", f"{RUNS}/{r['id']}", {"status": "RUNNING", "trigger": trigger, "startedAt": now()})
+        tw("PATCH", f"{RUNS}/{r['id']}", {"status": "RUNNING", "result": "PENDING", "trigger": trigger, "startedAt": now()})
     try:
         seen = run()
         status = "FAILED" if STATS["errors"] else "SUCCESS"
@@ -155,7 +155,7 @@ def tick(job, run):
     if len(raw) > 60000:
         raw = raw[:60000] + "\n... truncated"
     for r in recs:
-        tw("PATCH", f"{RUNS}/{r['id']}", {"rawLog": raw, "status": status, "finishedAt": now(),
+        tw("PATCH", f"{RUNS}/{r['id']}", {"rawLog": raw, "status": status, "result": "FAILED" if status == "FAILED" else "PASSED", "finishedAt": now(),
                                           "durationSeconds": round(time.time() - t0, 1), "itemsSeen": seen,
                                           "changes": STATS["changes"], "errors": STATS["errors"], "log": text})
     prune(job)
