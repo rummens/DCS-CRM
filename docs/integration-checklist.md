@@ -62,7 +62,7 @@ PVCs in the namespace (all are in scope):
 - [ ] `route.host`, `twenty.server.env.SERVER_URL` (public URL), TLS/CA.
 - [ ] `gitlabSync.gitlabUrl` / `.group` / `.caConfigMap` (self-managed GitLab, internal CA).
 - [ ] `googleFormsSync.sheetId`, `.range`, `.columns` (real form headers), `.proxy` (egress to `oauth2.googleapis.com`, `sheets.googleapis.com`).
-- [ ] `opsPortalSync.mode=http`, `.url`, `.caConfigMap`.
+- [ ] `opsPortalSync.mode=http`, `.url`, `.caConfigMap`, `.prodLifecycles` (real lifecycle values that mean PROD).
 - [ ] Image registry mirrors for all images (see README), `postgres:16-alpine` ITMS check.
 - [ ] Job `schedule` / `intervalMinutes` per source.
 

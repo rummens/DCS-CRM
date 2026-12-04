@@ -1,32 +1,295 @@
 {
-  "tenants": [
-    {"name": "flightops", "cluster": "prod-1", "siglum": "FLT", "cost_center": "4711", "requester": "clara.wendt@example.test", "is_decommissioned": false, "request_ticket": "REQ-1001", "active_ns_count": 2},
-    {"name": "flightops-labs", "cluster": "test-1", "siglum": "FLT", "cost_center": "4711", "requester": "tom.berger@example.test", "is_decommissioned": false, "request_ticket": "REQ-1002", "active_ns_count": 1},
-    {"name": "ground", "cluster": "prod-1", "siglum": "GND", "cost_center": "4712", "requester": "ben.vogel@example.test", "is_decommissioned": false, "request_ticket": "REQ-1003", "active_ns_count": 1},
-    {"name": "cabin", "cluster": "prod-2", "siglum": "CBN", "cost_center": "4720", "requester": "mia.sommer@example.test", "is_decommissioned": false, "request_ticket": "REQ-1004", "active_ns_count": 1},
-    {"name": "linemx", "cluster": "prod-2", "siglum": "MXL", "cost_center": "4730", "requester": null, "is_decommissioned": false, "request_ticket": null, "active_ns_count": 0},
-    {"name": "oldproj", "cluster": "prod-1", "siglum": "OLD", "cost_center": "4999", "requester": null, "is_decommissioned": true, "request_ticket": "REQ-0007", "active_ns_count": 0}
-  ],
-  "namespaces": [
-    {"name": "flightops-prod", "tenant": "flightops", "cluster": "prod-1", "lifecycle": "prod", "is_devspace": false, "is_cso": false, "is_decommissioned": false},
-    {"name": "flightops-stage", "tenant": "flightops", "cluster": "prod-1", "lifecycle": "stage", "is_devspace": false, "is_cso": false, "is_decommissioned": false},
-    {"name": "flightlabs-ds-clara", "tenant": "flightops-labs", "cluster": "test-1", "lifecycle": "dev", "is_devspace": true, "is_cso": false, "is_decommissioned": false},
-    {"name": "ground-prod", "tenant": "ground", "cluster": "prod-1", "lifecycle": "prod", "is_devspace": false, "is_cso": true, "is_decommissioned": false},
-    {"name": "cabin-prod", "tenant": "cabin", "cluster": "prod-2", "lifecycle": "prod", "is_devspace": false, "is_cso": false, "is_decommissioned": false},
-    {"name": "oldproj-prod", "tenant": "oldproj", "cluster": "prod-1", "lifecycle": "prod", "is_devspace": false, "is_cso": false, "is_decommissioned": true}
-  ],
-  "quotas": [
-    {"namespace": "flightops-prod", "tenant": "flightops", "cost_center": "4711", "siglum": "FLT", "cpu_requests": 12.5, "cpu_limits": 25, "mem_requests_gb": 48, "mem_limits_gb": 96, "storage_requests_gb": 500},
-    {"namespace": "flightops-stage", "tenant": "flightops", "cost_center": "4711", "siglum": "FLT", "cpu_requests": 2, "cpu_limits": 4, "mem_requests_gb": 8, "mem_limits_gb": 16, "storage_requests_gb": 50},
-    {"namespace": "flightlabs-ds-clara", "tenant": "flightops-labs", "cost_center": "4711", "siglum": "FLT", "cpu_requests": 1, "cpu_limits": 2, "mem_requests_gb": 4, "mem_limits_gb": 8, "storage_requests_gb": 20},
-    {"namespace": "ground-prod", "tenant": "ground", "cost_center": "4712", "siglum": "GND", "cpu_requests": 6, "cpu_limits": 12, "mem_requests_gb": 24, "mem_limits_gb": 48, "storage_requests_gb": 200},
-    {"namespace": "cabin-prod", "tenant": "cabin", "cost_center": "4720", "siglum": "CBN", "cpu_requests": 3.5, "cpu_limits": 7, "mem_requests_gb": 16, "mem_limits_gb": 32, "storage_requests_gb": 100}
-  ],
-  "rosters": [
-    {"namespace": "flightops-prod", "owners": ["clara.wendt@example.test"], "users": ["Tom.Berger@example.test", "dev1@example.test"]},
-    {"namespace": "flightops-stage", "owners": ["clara.wendt@example.test"], "users": ["dev1@example.test"]},
-    {"namespace": "flightlabs-ds-clara", "owners": ["clara.wendt@example.test"], "users": []},
-    {"namespace": "ground-prod", "owners": ["ben.vogel@example.test"], "users": ["dev1@example.test", "dev2@example.test"]},
-    {"namespace": "cabin-prod", "owners": ["mia.sommer@example.test"], "users": []}
-  ]
+ "tenants": [
+  {
+   "name": "flightops",
+   "cluster": "prod-1",
+   "siglum": "FLT",
+   "cost_center": "4711",
+   "requester": "clara.wendt@example.test",
+   "is_decommissioned": false,
+   "request_ticket": "REQ-1001",
+   "active_ns_count": 2
+  },
+  {
+   "name": "flightops-labs",
+   "cluster": "test-1",
+   "siglum": "FLT",
+   "cost_center": "4711",
+   "requester": "tom.berger@example.test",
+   "is_decommissioned": false,
+   "request_ticket": "REQ-1002",
+   "active_ns_count": 1
+  },
+  {
+   "name": "ground",
+   "cluster": "prod-1",
+   "siglum": "GND",
+   "cost_center": "4712",
+   "requester": "ben.vogel@example.test",
+   "is_decommissioned": false,
+   "request_ticket": "REQ-1003",
+   "active_ns_count": 1
+  },
+  {
+   "name": "cabin",
+   "cluster": "prod-2",
+   "siglum": "CBN",
+   "cost_center": "4720",
+   "requester": "mia.sommer@example.test",
+   "is_decommissioned": false,
+   "request_ticket": "REQ-1004",
+   "active_ns_count": 1
+  },
+  {
+   "name": "linemx",
+   "cluster": "prod-2",
+   "siglum": "MXL",
+   "cost_center": "4730",
+   "requester": null,
+   "is_decommissioned": false,
+   "request_ticket": null,
+   "active_ns_count": 0
+  },
+  {
+   "name": "oldproj",
+   "cluster": "prod-1",
+   "siglum": "OLD",
+   "cost_center": "4999",
+   "requester": null,
+   "is_decommissioned": true,
+   "request_ticket": "REQ-0007",
+   "active_ns_count": 0
+  }
+ ],
+ "namespaces": [
+  {
+   "name": "flightops-prod",
+   "tenant": "flightops",
+   "cluster": "prod-1",
+   "lifecycle": "prod",
+   "is_devspace": false,
+   "is_cso": false,
+   "is_decommissioned": false
+  },
+  {
+   "name": "flightops-stage",
+   "tenant": "flightops",
+   "cluster": "prod-1",
+   "lifecycle": "stage",
+   "is_devspace": false,
+   "is_cso": false,
+   "is_decommissioned": false
+  },
+  {
+   "name": "flightlabs-ds-clara",
+   "tenant": "flightops-labs",
+   "cluster": "test-1",
+   "lifecycle": "dev",
+   "is_devspace": true,
+   "is_cso": false,
+   "is_decommissioned": false
+  },
+  {
+   "name": "ground-prod",
+   "tenant": "ground",
+   "cluster": "prod-1",
+   "lifecycle": "prod",
+   "is_devspace": false,
+   "is_cso": true,
+   "is_decommissioned": false
+  },
+  {
+   "name": "cabin-prod",
+   "tenant": "cabin",
+   "cluster": "prod-2",
+   "lifecycle": "prod",
+   "is_devspace": false,
+   "is_cso": false,
+   "is_decommissioned": false
+  },
+  {
+   "name": "oldproj-prod",
+   "tenant": "oldproj",
+   "cluster": "prod-1",
+   "lifecycle": "prod",
+   "is_devspace": false,
+   "is_cso": false,
+   "is_decommissioned": true
+  }
+ ],
+ "quotas": [
+  {
+   "namespace": "flightops-prod",
+   "tenant": "flightops",
+   "cost_center": "4711",
+   "siglum": "FLT",
+   "cpu_requests": 12.5,
+   "cpu_limits": 25,
+   "mem_requests_gb": 48,
+   "mem_limits_gb": 96,
+   "storage_requests_gb": 500
+  },
+  {
+   "namespace": "flightops-stage",
+   "tenant": "flightops",
+   "cost_center": "4711",
+   "siglum": "FLT",
+   "cpu_requests": 2,
+   "cpu_limits": 4,
+   "mem_requests_gb": 8,
+   "mem_limits_gb": 16,
+   "storage_requests_gb": 50
+  },
+  {
+   "namespace": "flightlabs-ds-clara",
+   "tenant": "flightops-labs",
+   "cost_center": "4711",
+   "siglum": "FLT",
+   "cpu_requests": 1,
+   "cpu_limits": 2,
+   "mem_requests_gb": 4,
+   "mem_limits_gb": 8,
+   "storage_requests_gb": 20
+  },
+  {
+   "namespace": "ground-prod",
+   "tenant": "ground",
+   "cost_center": "4712",
+   "siglum": "GND",
+   "cpu_requests": 6,
+   "cpu_limits": 12,
+   "mem_requests_gb": 24,
+   "mem_limits_gb": 48,
+   "storage_requests_gb": 200
+  },
+  {
+   "namespace": "cabin-prod",
+   "tenant": "cabin",
+   "cost_center": "4720",
+   "siglum": "CBN",
+   "cpu_requests": 3.5,
+   "cpu_limits": 7,
+   "mem_requests_gb": 16,
+   "mem_limits_gb": 32,
+   "storage_requests_gb": 100
+  }
+ ],
+ "rosters": [
+  {
+   "namespace": "flightops-prod",
+   "owners": [
+    "clara.wendt@example.test"
+   ],
+   "users": [
+    "Tom.Berger@example.test",
+    "dev1@example.test"
+   ]
+  },
+  {
+   "namespace": "flightops-stage",
+   "owners": [
+    "clara.wendt@example.test"
+   ],
+   "users": [
+    "dev1@example.test"
+   ]
+  },
+  {
+   "namespace": "flightlabs-ds-clara",
+   "owners": [
+    "clara.wendt@example.test"
+   ],
+   "users": []
+  },
+  {
+   "namespace": "ground-prod",
+   "owners": [
+    "ben.vogel@example.test"
+   ],
+   "users": [
+    "dev1@example.test",
+    "dev2@example.test"
+   ]
+  },
+  {
+   "namespace": "cabin-prod",
+   "owners": [
+    "mia.sommer@example.test"
+   ],
+   "users": []
+  }
+ ],
+ "devspaces": [
+  {
+   "namespace": "flightlabs-ds-clara",
+   "devspace_user": "Clara.Wendt@example.test",
+   "cluster": "test-1",
+   "cpu_requests": 1,
+   "mem_requests_gb": 4
+  }
+ ],
+ "gpus": [
+  {
+   "cluster": "prod-1",
+   "namespace": "ground-prod",
+   "tenant": "ground",
+   "allocation_type": "dedicated",
+   "gpu_count": 2,
+   "limit_min": null,
+   "limit_max": null,
+   "limit_default": null,
+   "limit_default_request": null
+  },
+  {
+   "cluster": "prod-1",
+   "namespace": "ground-prod",
+   "tenant": "ground",
+   "allocation_type": "shared",
+   "gpu_count": 1,
+   "limit_min": null,
+   "limit_max": null,
+   "limit_default": null,
+   "limit_default_request": null
+  }
+ ],
+ "unattributed": [
+  {
+   "namespace": "flightops-stage",
+   "tenant": "flightops",
+   "cluster": "prod-1",
+   "cpu_requests": 2,
+   "mem_requests_gb": 8,
+   "reason": "no cost centre on namespace"
+  }
+ ],
+ "capsules": [
+  {
+   "name": "cap-flightops-1",
+   "tenant": "flightops",
+   "cluster": "prod-1",
+   "lifecycle": "prod",
+   "is_decommissioned": false
+  },
+  {
+   "name": "cap-flightops-2",
+   "tenant": "flightops",
+   "cluster": "test-1",
+   "lifecycle": "dev",
+   "is_decommissioned": false
+  },
+  {
+   "name": "cap-cabin-old",
+   "tenant": "cabin",
+   "cluster": "prod-2",
+   "lifecycle": "dev",
+   "is_decommissioned": true
+  },
+  {
+   "name": "cap-linemx-1",
+   "tenant": "linemx",
+   "cluster": "prod-2",
+   "lifecycle": "test",
+   "is_decommissioned": false
+  }
+ ]
 }

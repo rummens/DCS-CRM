@@ -131,7 +131,7 @@ Image `registry.access.redhat.com/ubi9/python-312-minimal` must be mirrored for 
 Nothing calls into the cluster: every pipeline **pulls**, in two steps with a JSON file contract between them.
 ```
 Google Sheet (form responses) --fetch--> signup.v1 JSON --import--> Twenty: Signup (+ Person)
-Ops portal (fixture | http)   --fetch--> tenant.v2 JSON --import--> Twenty: Tenant, Namespace, Tenant access (+ Person), Company rollups
+Ops portal (fixture | http)   --fetch--> tenant.v3 JSON --import--> Twenty: Tenant, Namespace, Tenant access (+ Person), Company rollups
 ```
 In-cluster both steps run in one CronJob. If production forbids outbound traffic to Google, run `fetch` on the connected side and carry the file over:
 `python3 google_forms_sync.py --fetch-only --out x.json` ... `python3 google_forms_sync.py --from-file x.json` (`--fetch-only` needs no Twenty access). Every script also has `--dry-run` and `--tick` (cron: run records + sync now).
@@ -142,7 +142,7 @@ In-cluster both steps run in one CronJob. If production forbids outbound traffic
 `python3 scripts/twenty_views.py` (after `twenty_schema.py`; same env) builds the UI on top of the schema. Safe to re-run; existing views/widgets are matched by name and left alone.
 - **Sync runs** stay one menu item. Field **Source** (`jobType`, coloured: 🦊 GitLab, 📋 Google Forms, 🛠 Ops portal) and **Result** (`result`: ⏳ Pending, ✅ Passed, ❌ Failed, written by every job run) are columns of *All Sync runs*; the view tabs/dropdown give one view per source plus **❌ Failed** (across all sources).
 - **Company** gets **Customer status** (`customerStatus`: 🆕 New (default), 🎯 Potential, ✅ Onboarded, 👋 Offboarded) and **Origin** (`origin`: 👤 Manual, 📋 Google Forms, 🛠 Ops portal, 🦊 GitLab; default Manual). *Who* created a manually created company is Twenty's built-in **Created by** field (person or API key), shown next to Origin in the views. No job creates companies today, so Origin is Manual for all; a future job that creates companies must set `origin` itself. Existing companies were backfilled: Onboarded when `syncToGitlab` was on, otherwise New, Origin Manual.
-- Views: **Customer pipeline** (kanban by status), **Customers by status** (table).
+- Views: **Customer pipeline** (kanban by status, first Company view, cards show origin/created by/sigla/cost centers/namespaces/CPU, column counts): drag a card to change the customer's status; **Customers by status** (table).
 - Dashboard **Customer status**: tiles per status, pie by status, bar by origin, namespaces per customer, sync runs by result. Built through Twenty's internal metadata GraphQL API (no public contract): if a Twenty upgrade breaks the script, the views/dashboard can still be edited by hand in the UI.
 - Status is a free label today; nothing in the jobs depends on it (e.g. the GitLab sync still keys on `syncToGitlab`). Natural next step: sync only Onboarded customers, and move Onboarded -> Offboarded automatically when all tenants are inactive.
 
@@ -155,22 +155,23 @@ In-cluster both steps run in one CronJob. If production forbids outbound traffic
 - Import: skip when `sourceId` exists; Person found by e-mail (primary or additional, case-insensitive) or created. **A sign-up never creates a Company.** Triage by hand: open the Sign-up, set status, pick/create the Company, then set `syncToGitlab` on that Company: the GitLab job picks it up on its next run.
 
 ### Pipeline B: Ops portal (tenants, namespaces, users)
-Spec: `docs/ops-control-plane-api.yaml`. Endpoints used: `/tenants/`, `/namespaces/` (paged, `page_size=500`), `/finops/quotas/` (per-namespace requests), `/devex/project-rosters/` (per-namespace owners + users). Namespace names are unique, so quotas/rosters join by name. Capsules, egress, security etc. are not imported.
+Spec: `docs/ops-control-plane-api.yaml`. Endpoints used: `/tenants/`, `/namespaces/` (paged, `page_size=500`), `/finops/quotas/` (per-namespace requests + limits), `/devex/project-rosters/` (owners + users), `/devex/devspaces/`, `/platform/gpu-allocations/`, `/finops/unattributed-spend/`, `/capsules/`. Namespace names are unique, so these join by name. Egress, security posture, Helm/mirror data, flows etc. are deliberately not imported (decision: only quota/ownership/GPU/spend + capsule counts).
 
 **Data model** (Tenant is *not* the customer: a customer may own several tenants, a tenant belongs to at most one customer):
 ```
 Company (customer, human-curated) 1 --- n Tenant 1 --- n Namespace
                                           Tenant 1 --- n Tenant access n --- 1 Person   (role OWNER|USER)
 ```
-- `tenant`: name, cluster, siglum, costCenter, requester, requestTicket, active, namespaceCount, cpu/memory/storage requests, usageUpdatedAt, relation Company.
-- `namespace`: name, cluster, lifecycle, siglum, isDevspace, isCso, active, cpu/memory/storage requests, relation Tenant.
+- `tenant`: name, cluster, siglum, costCenter, requester, requestTicket, active, **environment** (PROD/DEV/UNKNOWN), namespaceCount, capsuleCount (active capsules), cpu/memory/storage requests, cpu/memory limits, gpuCount (sums over active namespaces), usageUpdatedAt, relation Company.
+- `namespace`: name, cluster, lifecycle, **environment** (PROD/DEV/UNKNOWN), siglum, isDevspace, isCso, active, cpu/memory/storage requests, cpu/memory limits, gpuCount, gpuAllocationType, unattributedReason (spend not attributed to a cost center, with the portal's reason), relation Tenant, relation **Devspace owner** (Person, from `/devex/devspaces/`).
+- **Environment rule**: derived from the portal's free-text `lifecycle`: values in `opsPortalSync.prodLifecycles` (default `prod,production,prd`) = PROD, any other non-empty value = DEV, empty = UNKNOWN. A tenant is PROD if any of its active namespaces or capsules is PROD, else DEV if it has any, else UNKNOWN. **Check the real lifecycle values** and adjust `prodLifecycles`.
 - `tenantAccess`: Person x Tenant junction (accessRole OWNER wins over USER, namespaceCount, active). Tenant level, not namespace level, on purpose: it keeps the record count manageable (users x tenants instead of users x namespaces) and is what a customer view needs ("who works on this customer's tenants"). Namespace-level membership stays in the portal.
 - Person gets `opsPortalUser` (filter the flood of platform users out of sales views). People are matched by e-mail (case-insensitive), created if unknown (name guessed from `first.last@`), existing names never overwritten.
 - Company gets `sigla`, `costCenters` (comma separated, maintained by hand) and the rollups `namespaceCount`, `cpuRequestCores`, `memoryRequestGi`, `storageGi`, `usageUpdatedAt` (sum over its active linked tenants).
 
 **Linking tenants to customers** (the hard part with many existing tenants): the importer never creates a Company and never overwrites a link set by a human. It links an *unlinked* tenant automatically only when its siglum or cost center matches **exactly one** Company's `sigla`/`costCenters` (ambiguous matches are logged as WARN). Everything else stays unlinked: in Twenty make a Tenants table view filtered `Company is empty`, grouped by siglum/cost center, and bulk-set the Company (or fill the Company's `sigla`/`costCenters` once and the next run links all tenants for you). A CSV import of tenant -> company also works. People follow via their tenant access, no extra link needed.
 
-- `tenant.v2` contract: `{schema, collectedAt, tenants[{name, cluster, siglum, costCenter, requester, requestTicket, active, namespaces[{name, cluster, lifecycle, siglum, isDevspace, isCso, active, cpuRequestCores, memoryRequestGi, storageGi, owners[], users[]}]}]}`.
+- `tenant.v3` contract: `{schema, collectedAt, tenants[{name, cluster, siglum, costCenter, requester, requestTicket, active, environment, capsuleCount, namespaces[{name, cluster, lifecycle, environment, siglum, isDevspace, isCso, active, cpuRequestCores, memoryRequestGi, storageGi, cpuLimitCores, memoryLimitGi, gpuCount, gpuAllocationType, unattributedReason, devspaceOwner, owners[], users[]}]}]}`.
 - `fetch_ops_portal()` modes: `fixture` (default; `files/ops-portal-fixture.json` in the portal's API shapes, goes through the same `normalize()` as real responses) and `http` (`opsPortalSync.url`, secret `ops-portal-sync`: `TOKEN`, optional `SESSION`, optional CA ConfigMap).
 - **Field ownership**: the importer writes only the objects/fields above; plus `Tenant.company` when empty. Gone from portal -> `active=false` (namespaces, access), never deleted. An empty tenant list aborts the run (outage guard). Latest snapshot only, history stays in Prometheus/chargeback. `usageUpdatedAt` is only touched when the numbers change, so re-runs make 0 changes.
 - **Open questions for the portal team**:
@@ -179,7 +180,8 @@ Company (customer, human-curated) 1 --- n Tenant 1 --- n Namespace
   3. Quotas are reservations in Git ("requests"), not measured usage: fine for sizing, say so on the customer page. Live usage would come from Prometheus.
   4. ~~Service accounts in the rosters?~~ **No (confirmed)**, every roster entry is a person. Still open: expected volume (tenants, namespaces, users) to size the first load (about 1 REST write per record).
   5. Tenant name unique across clusters? (we key tenants and namespaces by name).
-  6. Capsules (delegated slices with a shared quota) are not imported yet; add as a Tenant attribute or object if wanted.
+  6. `/capsules/` is `cookieAuth` only in the spec (like tenants/namespaces): needs token auth too. Capsules are only counted per tenant, their quota is not imported.
+  7. Which `lifecycle` values exist, and which mean PROD (drives the Environment attribute)?
 
 **Deploy**: `googleFormsSync.*` / `opsPortalSync.*` in values (disabled by default; ops enabled in `values-crc.yaml`), one CronJob each (`google-forms-sync`, `ops-portal-sync`), restricted-v2, same sizing as stage 2. All use the Twenty API key from secret `twentyApiSecret` (default `gitlab-sync`).
 

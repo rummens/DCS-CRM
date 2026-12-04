@@ -18,8 +18,18 @@ import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # python -I drops the script dir
 from crmlib import call, changed, cli_ingest, env, log, now, ssl_ctx, tw, tw_all, tw_create, tw_people_by_email
 
-SCHEMA = "tenant.v2"
+SCHEMA = "tenant.v3"
 METRICS = ("cpuRequestCores", "memoryRequestGi", "storageGi")
+SUMS = METRICS + ("cpuLimitCores", "memoryLimitGi", "gpuCount")   # tenant = sum over its active namespaces
+
+
+def environment(lifecycle):
+    """PROD / DEV / UNKNOWN from the portal's free-text lifecycle. OPS_PORTAL_PROD_LIFECYCLES lists the PROD values
+    (default prod,production,prd); any other non-empty lifecycle counts as DEV."""
+    lc = (lifecycle or "").strip().lower()
+    if not lc:
+        return "UNKNOWN"
+    return "PROD" if lc in {x.strip().lower() for x in env("OPS_PORTAL_PROD_LIFECYCLES", "prod,production,prd").split(",")} else "DEV"
 
 
 # ---------------- source side ----------------
@@ -48,26 +58,48 @@ def fetch_raw():
             return json.load(f)
     if mode == "http":
         return {"tenants": portal_paged("/tenants/"), "namespaces": portal_paged("/namespaces/"),
-                "quotas": portal_get("/finops/quotas/"), "rosters": portal_get("/devex/project-rosters/")}
+                "quotas": portal_get("/finops/quotas/"), "rosters": portal_get("/devex/project-rosters/"),
+                "devspaces": portal_get("/devex/devspaces/"), "gpus": portal_get("/platform/gpu-allocations/"),
+                "unattributed": portal_get("/finops/unattributed-spend/"),
+                "capsules": portal_get("/capsules/")}      # cookieAuth in the spec, see README
     raise RuntimeError(f"unknown OPS_PORTAL_MODE {mode!r}")
 
 
 def normalize(raw):
-    """API shapes -> tenant.v2. Quotas/rosters are keyed by namespace name (unique in the portal)."""
-    quotas = {q["namespace"]: q for q in raw["quotas"]}
-    rosters = {r["namespace"]: r for r in raw["rosters"]}
-    spaces = {}
+    """API shapes -> tenant.v3. Quotas/rosters/... are keyed by namespace name (unique in the portal)."""
+    by = lambda key, rows: {r["namespace"]: r for r in rows}
+    quotas, rosters = by("namespace", raw["quotas"]), by("namespace", raw["rosters"])
+    devspaces, unattr = by("namespace", raw.get("devspaces", [])), by("namespace", raw.get("unattributed", []))
+    gpus = {}
+    for g in raw.get("gpus", []):
+        e = gpus.setdefault(g["namespace"], {"count": 0, "types": []})
+        e["count"] += g.get("gpu_count") or 0
+        if g.get("allocation_type") and g["allocation_type"] not in e["types"]:
+            e["types"].append(g["allocation_type"])
+    spaces, caps = {}, {}
     for n in raw["namespaces"]:
-        q, r = quotas.get(n["name"], {}), rosters.get(n["name"], {})
+        q, r, gp = quotas.get(n["name"], {}), rosters.get(n["name"], {}), gpus.get(n["name"], {"count": 0, "types": []})
         spaces.setdefault(n["tenant"], []).append({
-            "name": n["name"], "cluster": n["cluster"], "lifecycle": n.get("lifecycle"), "siglum": q.get("siglum"),
-            "isDevspace": bool(n.get("is_devspace")), "isCso": bool(n.get("is_cso")), "active": not n.get("is_decommissioned"),
+            "name": n["name"], "cluster": n["cluster"], "lifecycle": n.get("lifecycle"), "environment": environment(n.get("lifecycle")),
+            "siglum": q.get("siglum"), "isDevspace": bool(n.get("is_devspace")), "isCso": bool(n.get("is_cso")),
+            "active": not n.get("is_decommissioned"),
             "cpuRequestCores": q.get("cpu_requests", 0), "memoryRequestGi": q.get("mem_requests_gb", 0),
-            "storageGi": q.get("storage_requests_gb", 0),
+            "storageGi": q.get("storage_requests_gb", 0), "cpuLimitCores": q.get("cpu_limits", 0), "memoryLimitGi": q.get("mem_limits_gb", 0),
+            "gpuCount": gp["count"], "gpuAllocationType": ", ".join(gp["types"]),
+            "unattributedReason": unattr.get(n["name"], {}).get("reason"),
+            "devspaceOwner": (devspaces.get(n["name"], {}).get("devspace_user") or "").strip().lower() or None,
             "owners": [e.strip().lower() for e in r.get("owners", [])], "users": [e.strip().lower() for e in r.get("users", [])]})
-    tenants = [{"name": t["name"], "cluster": t.get("cluster"), "siglum": t.get("siglum"), "costCenter": t.get("cost_center"),
-                "requester": t.get("requester"), "requestTicket": t.get("request_ticket"), "active": not t.get("is_decommissioned"),
-                "namespaces": spaces.pop(t["name"], [])} for t in raw["tenants"]]
+    for c in raw.get("capsules", []):
+        if not c.get("is_decommissioned"):
+            caps.setdefault(c["tenant"], []).append(c)
+    tenants = []
+    for t in raw["tenants"]:
+        ns = spaces.pop(t["name"], [])
+        envs = {n["environment"] for n in ns if n["active"]} | {environment(c.get("lifecycle")) for c in caps.get(t["name"], [])}
+        tenants.append({"name": t["name"], "cluster": t.get("cluster"), "siglum": t.get("siglum"), "costCenter": t.get("cost_center"),
+                        "requester": t.get("requester"), "requestTicket": t.get("request_ticket"), "active": not t.get("is_decommissioned"),
+                        "environment": "PROD" if "PROD" in envs else "DEV" if "DEV" in envs else "UNKNOWN",
+                        "capsuleCount": len(caps.get(t["name"], [])), "namespaces": ns})
     for orphan in spaces:
         log(f"WARN namespaces of unknown tenant {orphan!r} skipped")
     return {"schema": SCHEMA, "collectedAt": now(), "tenants": tenants}
@@ -133,11 +165,26 @@ def load(doc, dry):
     a_idx = {(a.get("personId"), a.get("tenantId")): a for a in tw_all("/rest/tenantAccesses", "tenantAccesses")}
     seen_n, seen_a, final = set(), set(), {}
 
+    def person(email):
+        """Person by e-mail: create when unknown, flag as portal user. Existing names are never touched."""
+        p = people.get(email)
+        if p is None:
+            first, last = guess_name(email)
+            log(f"{tag}person created: {email} (ops portal user)")
+            changed()
+            p = people[email] = {"id": "dry-" + email, "opsPortalUser": True} if dry else tw_create(
+                "people", "person", {"name": {"firstName": first, "lastName": last}, "emails": {"primaryEmail": email},
+                                     "opsPortalUser": True})
+        elif not p.get("opsPortalUser"):
+            people[email] = p = upsert("people", "person", p, {"opsPortalUser": True}, dry, f"person {email} flagged")
+        return p
+
     for t in tenants:
         act = [n for n in t["namespaces"] if n["active"]]
         want = {"name": t["name"], "cluster": t["cluster"], "siglum": t["siglum"], "costCenter": t["costCenter"],
                 "requester": t["requester"], "requestTicket": t["requestTicket"], "active": t["active"],
-                "namespaceCount": len(act), **{m: sum(n[m] for n in act) for m in METRICS}}
+                "environment": t["environment"], "capsuleCount": t["capsuleCount"],
+                "namespaceCount": len(act), **{m: sum(n[m] for n in act) for m in SUMS}}
         tr = upsert("tenants", "tenant", t_idx.get(t["name"]), want, dry, f"tenant {t['name']}", stamp)
         if not tr.get("companyId"):               # auto-link only when empty, only when unambiguous
             hits = set()
@@ -152,8 +199,10 @@ def load(doc, dry):
         for n in t["namespaces"]:
             seen_n.add(n["name"])
             nw = {"name": n["name"], "cluster": n["cluster"], "lifecycle": n["lifecycle"], "siglum": n["siglum"],
-                  "isDevspace": n["isDevspace"], "isCso": n["isCso"], "active": n["active"], "tenantId": tr["id"],
-                  **{m: n[m] for m in METRICS}}
+                  "environment": n["environment"], "isDevspace": n["isDevspace"], "isCso": n["isCso"], "active": n["active"],
+                  "tenantId": tr["id"], "gpuAllocationType": n["gpuAllocationType"], "unattributedReason": n["unattributedReason"],
+                  "devspaceOwnerId": person(n["devspaceOwner"])["id"] if n["devspaceOwner"] else None,
+                  **{m: n[m] for m in SUMS}}
             upsert("namespaces", "namespace", n_idx.get(n["name"]), nw, dry, f"namespace {n['name']}", stamp)
             if n["active"]:
                 for email, role in [(e, "USER") for e in n["users"]] + [(e, "OWNER") for e in n["owners"]]:
@@ -162,16 +211,7 @@ def load(doc, dry):
                     if role == "OWNER":
                         r[0] = "OWNER"
         for email, (role, count) in sorted(roles.items()):
-            p = people.get(email)
-            if p is None:
-                first, last = guess_name(email)
-                log(f"{tag}person created: {email} (ops portal user)")
-                changed()
-                p = people[email] = {"id": "dry-" + email, "opsPortalUser": True} if dry else tw_create(
-                    "people", "person", {"name": {"firstName": first, "lastName": last}, "emails": {"primaryEmail": email},
-                                         "opsPortalUser": True})
-            elif not p.get("opsPortalUser"):
-                upsert("people", "person", p, {"opsPortalUser": True}, dry, f"person {email} flagged")
+            p = person(email)
             key = (p["id"], tr["id"])
             seen_a.add(key)
             upsert("tenantAccesses", "tenantAccess", a_idx.get(key),

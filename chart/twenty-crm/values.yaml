@@ -79,6 +79,7 @@ opsPortalSync:                    # Ops portal -> Twenty companies/namespaces (d
   image: registry.access.redhat.com/ubi9/python-312-minimal:latest
   imagePullPolicy: IfNotPresent
   mode: fixture                   # fixture (ConfigMap sample data) | http (real portal)
+  prodLifecycles: "prod,production,prd"   # portal `lifecycle` values that mean PROD; anything else non-empty = DEV
   url: ""                         # http: portal base URL, e.g. https://ops.example.internal
   secretName: ops-portal-sync     # http: key TOKEN (Authorization: Token ...), optional key SESSION (sessionid cookie)
   caConfigMap: ""                 # http: optional ConfigMap with key ca-bundle.crt (internal CA)

@@ -42,7 +42,7 @@ data:
 {{- if .Values.opsPortalSync.enabled }}
 ---
 {{- $c := .Values.opsPortalSync }}
-{{- $env := printf "- {name: OPS_PORTAL_MODE, value: %s}\n- {name: OPS_PORTAL_FIXTURE, value: /script/ops-portal-fixture.json}" ($c.mode | quote) }}
+{{- $env := printf "- {name: OPS_PORTAL_MODE, value: %s}\n- {name: OPS_PORTAL_FIXTURE, value: /script/ops-portal-fixture.json}\n- {name: OPS_PORTAL_PROD_LIFECYCLES, value: %s}" ($c.mode | quote) ($c.prodLifecycles | quote) }}
 {{- $mounts := "" }}{{ $vols := "" }}
 {{- if eq $c.mode "http" }}
 {{- $env = printf "%s\n- {name: OPS_PORTAL_URL, value: %s}\n- name: OPS_PORTAL_TOKEN\n  valueFrom: {secretKeyRef: {name: %s, key: TOKEN}}\n- name: OPS_PORTAL_SESSION\n  valueFrom: {secretKeyRef: {name: %s, key: SESSION, optional: true}}" $env ((required "opsPortalSync.url" $c.url) | quote) $c.secretName $c.secretName }}

@@ -30,12 +30,20 @@ def main():
 
     def make(objname, name, icon, cols, filters=(), kanban=None, position=10):
         o = objs[objname]
-        if any(v["objectMetadataId"] == o["id"] and v["name"] == name for v in views):
+        ex = next((v for v in views if v["objectMetadataId"] == o["id"] and v["name"] == name), None)
+        if ex:                                    # existing view: only add columns that are missing
+            vis = {x["fieldMetadataId"] for x in ex["viewFields"]}
+            for i, c in enumerate(cols):
+                if F[objname][c]["id"] not in vis:
+                    log(f"column {c} added to {name}")
+                    tw("POST", "/rest/metadata/viewFields", dict(viewId=ex["id"], fieldMetadataId=F[objname][c]["id"],
+                                                                 position=i, isVisible=True, size=150))
             return
         log(f"view {objname}: {name}")
         body = dict(objectMetadataId=o["id"], name=name, type="KANBAN" if kanban else "TABLE", icon=icon, position=position)
         if kanban:
             body["mainGroupByFieldMetadataId"] = F[objname][kanban]["id"]
+            body["kanbanAggregateOperation"] = "COUNT"
         v = tw("POST", "/rest/metadata/views", body)
         for i, c in enumerate(cols):
             tw("POST", "/rest/metadata/viewFields", dict(viewId=v["id"], fieldMetadataId=F[objname][c]["id"], position=i, isVisible=True, size=150))
@@ -62,7 +70,8 @@ def main():
                     tw("POST", "/rest/metadata/viewFields", dict(viewId=v["id"], fieldMetadataId=F["syncRun"][c]["id"],
                                                                  position=0 if c == "result" else 1, isVisible=True, size=150))
     # -- Companies
-    make("company", "Customer pipeline", "IconLayoutKanban", ["name", "origin", "createdBy"], kanban="customerStatus", position=2)
+    make("company", "Customer pipeline", "IconLayoutKanban",
+         ["name", "origin", "createdBy", "sigla", "costCenters", "namespaceCount", "cpuRequestCores"], kanban="customerStatus", position=-1)
     make("company", "Customers by status", "IconTargetArrow", CO_COLS, position=3)
     for v in views:
         if v["objectMetadataId"] == objs["company"]["id"] and v["name"] == "All Companies":
